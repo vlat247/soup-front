@@ -5,7 +5,10 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "zip": "npm run build && cd dist && rm -f ../dist.zip && zip -qr ../dist.zip .",
+    "serve": "python3 -m http.server 8000 --bind 127.0.0.1 --directory dist",
+    "data:real": "cp data/site.json public/site.json",
+    "data:stress": "cp data/site.stress.json public/site.json",
     "lint": "eslint"
   },
   "dependencies": {
