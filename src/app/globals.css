@@ -113,30 +113,39 @@ body {
   }
 }
 
-/* Scroll story: ingredient tags with pixel corner brackets. The brackets
-   (and a glow) light up while the tag falls into the bowl. */
-.story-tag {
-  --c: var(--line-strong);
-  position: relative;
-  border: 1px solid var(--line);
-  background:
-    linear-gradient(var(--c), var(--c)) top left / 9px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) top left / 2px 9px no-repeat,
-    linear-gradient(var(--c), var(--c)) top right / 9px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) top right / 2px 9px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom left / 9px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom left / 2px 9px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom right / 9px 2px no-repeat,
-    linear-gradient(var(--c), var(--c)) bottom right / 2px 9px no-repeat,
-    rgb(15 15 18 / 0.88);
-  backdrop-filter: blur(6px);
-  transition: box-shadow 0.2s, border-color 0.2s;
+/* Scroll story: ingredient cards with pixel corner brackets. The brackets
+   (and a glow) light up while the card falls into the bowl. In the
+   components layer so utilities (absolute, inset-0…) can override it. */
+@layer components {
+  .story-tag {
+    --c: var(--line-strong);
+    position: relative;
+    border: 1px solid var(--line);
+    background:
+      linear-gradient(var(--c), var(--c)) top left / 9px 2px no-repeat,
+      linear-gradient(var(--c), var(--c)) top left / 2px 9px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 9px 2px no-repeat,
+      linear-gradient(var(--c), var(--c)) top right / 2px 9px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 9px 2px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom left / 2px 9px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 9px 2px no-repeat,
+      linear-gradient(var(--c), var(--c)) bottom right / 2px 9px no-repeat,
+      rgb(15 15 18 / 0.88);
+    backdrop-filter: blur(6px);
+    transition: box-shadow 0.2s, border-color 0.2s;
+  }
+
+  .story-tag[data-state="falling"] {
+    --c: var(--accent);
+    border-color: rgb(255 122 80 / 0.45);
+    box-shadow: 0 12px 32px -10px rgb(255 122 80 / 0.55);
+  }
 }
 
-.story-tag[data-state="falling"] {
-  --c: var(--accent);
-  border-color: rgb(255 122 80 / 0.45);
-  box-shadow: 0 12px 32px -10px rgb(255 122 80 / 0.55);
+/* While the index items fly into the soup, the originals in the hero hide
+   (their moving copies are in a fixed overlay). */
+html[data-flight] [data-ingredient] {
+  visibility: hidden;
 }
 
 /* The hero's bowl callouts fade as the bowl leaves for the story. */

@@ -4,14 +4,14 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type
 import type { Feature, Project } from "@/lib/types";
 import type { StatusGroup } from "@/lib/status";
 import { displaySize, firstSentence } from "@/lib/text";
-import { applyFalling, measureTags, splashFor, type Splash, type TagLayout } from "./FallingTags";
+import { FLIGHT_LIMIT, FlightLayer, Slots, collectFlight, splashFor, updateFlight, type Flight, type Splash } from "./IngredientFlight";
 import { scrollToId } from "./ui";
 
 /**
  * Scroll story under the hero. The bowl glides from the hero to the centre
  * of a pinned stage, then:
- *   01 ingredients — each project's tag hops and falls into the bowl, which
- *      splashes as it lands;
+ *   01 ingredients — the hero's index items turn into cards, land above the
+ *      bowl, then hop and fall in, and the broth splashes;
  *   02 how it works — the featured project's features light up as steps;
  *   03 served — what can be used today, by status.
  * Everything comes from the data, so the story works for any company.
@@ -23,8 +23,6 @@ import { scrollToId } from "./ui";
 
 type Group = { group: StatusGroup; projects: Project[] };
 
-const MAX_TAGS = 8;
-const MOBILE_TAGS = 4;
 const MAX_STEPS = 4;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -62,26 +60,26 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
 
   const stageRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
-  const layoutRef = useRef<TagLayout | null>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const dropsRef = useRef<HTMLDivElement>(null);
+  const flightRef = useRef<Flight | null>(null);
   const [phase, setPhase] = useState(0);
   const [step, setStep] = useState(0);
 
   useEffect(() => {
     if (reduce) {
       document.documentElement.style.removeProperty("--story-t");
+      document.documentElement.removeAttribute("data-flight");
       return;
     }
     let raf = 0;
     let prevS = 0;
 
     const measure = () => {
-      const area = areaRef.current;
+      const overlay = overlayRef.current;
+      const stage = stageRef.current;
       const disc = stageDiscRef.current;
-      if (!area || !disc) return;
-      // Measure tags at rest.
-      area.querySelectorAll<HTMLElement>("[data-tag]").forEach((el) => (el.style.transform = "none"));
-      layoutRef.current = measureTags(area, disc);
+      if (overlay && stage && disc) flightRef.current = collectFlight(overlay, stage, disc);
     };
 
     const update = () => {
@@ -91,14 +89,15 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
       const vh = window.innerHeight;
       const r = story.getBoundingClientRect();
       const s = clamp01(-r.top / Math.max(1, r.height - vh));
-      document.documentElement.style.setProperty("--story-t", clamp01((vh - r.top) / vh).toFixed(3));
+      const t = clamp01((vh - r.top) / vh);
+      document.documentElement.style.setProperty("--story-t", t.toFixed(3));
       setPhase(s < p1 ? 0 : s < p2 ? 1 : 2);
       if (hasSteps) {
         setStep(Math.min(steps.length - 1, Math.max(0, Math.floor((s - p1) / ((p2 - p1) / steps.length)))));
       }
-      const L = layoutRef.current;
-      if (L) {
-        for (const k of applyFalling(s, prevS, 0, p1 - 0.02, L)) splashRef.current = splashFor(k, L, dropsRef);
+      const F = flightRef.current;
+      if (F && overlayRef.current) {
+        for (const k of updateFlight(F, overlayRef.current, t, s, prevS, 0, p1 - 0.02)) splashRef.current = splashFor(k, F, dropsRef);
       }
       prevS = s;
     };
@@ -122,13 +121,13 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
       ro.disconnect();
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
+      document.documentElement.removeAttribute("data-flight");
     };
   }, [reduce, storyRef, stageDiscRef, splashRef, p1, p2, hasSteps, steps.length, projects]);
 
   if (reduce) return <StaticStory projects={projects} groups={groups} featured={featured} steps={steps} />;
 
-  const tags = projects.slice(0, MAX_TAGS);
-  const more = projects.length - tags.length;
+  const flying = projects.slice(0, FLIGHT_LIMIT); // the hero's index items
 
   return (
     <section ref={storyRef} aria-label="How it comes together" className="relative h-[320svh] border-b border-line">
@@ -185,13 +184,8 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
             ref={areaRef}
             className="relative flex min-h-0 flex-col items-center justify-center max-lg:absolute max-lg:inset-x-5 max-lg:bottom-[5svh] sm:max-lg:inset-x-8 lg:h-full"
           >
-            <ul aria-hidden="true" className={`flex max-w-xl flex-wrap justify-center gap-2.5 ${phase > 0 ? "invisible" : ""}`}>
-              {tags.map((p, i) => (
-                <IngredientTag key={p.id} project={p} className={i >= MOBILE_TAGS ? "max-sm:hidden" : ""} />
-              ))}
-              {projects.length > MOBILE_TAGS && <MoreTag count={projects.length - MOBILE_TAGS} className="sm:hidden" />}
-              {more > 0 && <MoreTag count={more} className="max-sm:hidden" />}
-            </ul>
+            {/* Where the cards land before they fall in. */}
+            <Slots projects={flying} total={projects.length} />
 
             {/* HeroArt draws the bowl exactly where this square sits. */}
             <div className="flex w-full justify-center pt-[6svh] lg:pt-[10svh]">
@@ -204,45 +198,15 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
           </div>
         </div>
 
-        {/* Pixel droplets from the splashes. */}
-        <div ref={dropsRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10" />
       </div>
+
+      {/* The hero's index items, flying into the soup (fixed overlay). */}
+      <FlightLayer projects={flying} total={projects.length} overlayRef={overlayRef} dropsRef={dropsRef} />
     </section>
   );
 }
 
 /* ---------- pieces ---------- */
-
-/** A project as an ingredient tag: status pixel, name, path; corner brackets light up when held. */
-function IngredientTag({ project: p, className }: { project: Project; className: string }) {
-  return (
-    <li
-      data-tag
-      data-label={`~/${p.id}`}
-      title={p.name}
-      className={`story-tag min-w-0 max-w-[11rem] px-3 py-2 will-change-transform sm:max-w-[13rem] ${className}`}
-    >
-      <span className="flex items-center gap-2">
-        <span aria-hidden="true" className={`size-1.5 shrink-0 ${p.status === "released" ? "bg-accent" : "bg-faint"}`} />
-        <span dir="auto" className="min-w-0 truncate text-sm font-medium">
-          {p.name}
-        </span>
-      </span>
-      <span dir="ltr" className="mt-0.5 block truncate font-mono text-[10px] text-faint">
-        ~/{p.id}
-      </span>
-    </li>
-  );
-}
-
-function MoreTag({ count, className }: { count: number; className: string }) {
-  return (
-    <li data-tag data-label={`+${count} more`} className={`story-tag px-3 py-2 font-mono text-xs text-muted will-change-transform ${className}`}>
-      +{count} more
-      <span className="mt-0.5 block text-[10px] text-faint">in the list below</span>
-    </li>
-  );
-}
 
 function Panel({ active, children }: { active: boolean; children: ReactNode }) {
   return (

@@ -2,11 +2,10 @@
 
 import { useRef, type ReactNode, type RefObject } from "react";
 import type { Company, Link, Project, Site } from "@/lib/types";
-import { groupProjects, statusGroup, type StatusGroup } from "@/lib/status";
+import { groupProjects, type StatusGroup } from "@/lib/status";
 import {
   displaySize,
   endsInWord,
-  firstSentence,
   formatMonth,
   latestUpdate,
   pickHighlights,
@@ -14,7 +13,7 @@ import {
 import { projectHref } from "@/lib/useHashRoute";
 import HeroArt, { type Disc } from "./HeroArt";
 import Story from "./Story";
-import type { Splash } from "./FallingTags";
+import { FLIGHT_LIMIT, IndexItemBody, type Splash } from "./IngredientFlight";
 import DotWordmark from "./DotWordmark";
 import ProjectRow from "./ProjectRow";
 import { DataLink, scrollToId } from "./ui";
@@ -274,7 +273,7 @@ function Callout({ corner, group }: { corner: "top" | "bottom"; group: Group }) 
   );
 }
 
-const GLANCE_LIMIT = 4;
+const GLANCE_LIMIT = FLIGHT_LIMIT; // these are the items that fly into the soup
 
 /** The first few projects in one line each, at the foot of the first screen. */
 function Glance({ projects }: { projects: Project[] }) {
@@ -294,32 +293,14 @@ function Glance({ projects }: { projects: Project[] }) {
         )}
       </div>
       <ol className="grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
-        {shown.map((p, i) => {
-          const line = p.summary ? firstSentence(p.summary) : p.tagline;
-          return (
-            <li key={p.id} className="min-w-0 border-t border-line">
-              <a href={projectHref(p.id)} className="group flex h-full flex-col gap-2.5 pt-4 pb-4">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="label">{String(i + 1).padStart(2, "0")}</span>
-                  <span dir="auto" className="label min-w-0 truncate">
-                    {statusGroup(p.status).title}
-                  </span>
-                </span>
-                <span
-                  dir="auto"
-                  className="text-lg font-medium tracking-[-0.015em] wrap-anywhere transition-colors group-hover:text-accent"
-                >
-                  {p.name}
-                </span>
-                {line && (
-                  <span dir="auto" className="line-clamp-3 text-sm leading-relaxed text-muted wrap-anywhere">
-                    {line}
-                  </span>
-                )}
-              </a>
-            </li>
-          );
-        })}
+        {shown.map((p, i) => (
+          // data-ingredient: this item flies into the soup as the story scrolls in.
+          <li key={p.id} data-ingredient={p.id} className="min-w-0 border-t border-line">
+            <a href={projectHref(p.id)} className="group flex h-full flex-col gap-2.5 pt-4 pb-4">
+              <IndexItemBody project={p} index={i} />
+            </a>
+          </li>
+        ))}
       </ol>
     </div>
     </div>
