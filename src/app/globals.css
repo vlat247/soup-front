@@ -1,22 +1,50 @@
 @import "tailwindcss";
 
+/* Dark, technical palette inspired by ASCII / dither artwork:
+   near-black ink, navy → violet → coral glow. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --ink: #07080c;
+  --ink-2: #0d0f17;
+  --line: #1e2230;
+  --line-strong: #2e3446;
+  --fg: #ecebe7;
+  --muted: #9a9fb0;
+  --faint: #8088a0;
+  --navy: #1b2350;
+  --violet: #7a5cc4;
+  --coral: #f0907a;
+
+  --ready: #6ee7a8;
+  --beta: #f5c063;
+  --soon: #9fb0ff;
+  --archived: #8b90a0;
+  --other: #c8b6ff;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-coral: var(--coral);
+  --color-violet: var(--violet);
+
+  --color-ready: var(--ready);
+  --color-beta: var(--beta);
+  --color-soon: var(--soon);
+  --color-archived: var(--archived);
+  --color-other: var(--other);
+
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: dark;
+  scroll-behavior: smooth;
 }
 
 html,
@@ -25,7 +53,30 @@ body {
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+  background: var(--ink);
+  color: var(--fg);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--coral);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--coral);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

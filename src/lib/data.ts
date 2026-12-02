@@ -86,11 +86,13 @@ function feature(v: unknown): Feature | undefined {
 function company(v: unknown): Company {
   const c = isObj(v) ? v : {};
   const contact = isObj(c.contact) ? c.contact : {};
+  const email = str(contact.email);
   return {
     name: str(c.name) ?? "",
     tagline: str(c.tagline),
     about: paragraphs(c.about),
-    email: str(contact.email),
+    email,
+    emailUrl: email ? safeUrl(`mailto:${email}`) : undefined,
     links: list(c.links, link),
   };
 }

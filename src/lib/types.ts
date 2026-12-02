@@ -24,6 +24,7 @@ export interface Company {
   tagline?: string;
   about?: string[]; // paragraphs
   email?: string;
+  emailUrl?: string; // mailto: link, only if the address is valid
   links?: Link[];
 }
 

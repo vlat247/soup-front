@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { loadSite } from "@/lib/data";
 import type { Site } from "@/lib/types";
-import { projectHref, useHashRoute } from "@/lib/useHashRoute";
+import { useHashRoute } from "@/lib/useHashRoute";
+import Home from "./Home";
+import { StatusText } from "./ui";
 
 type State =
   | { kind: "loading" }
@@ -22,50 +24,64 @@ export default function App() {
       );
   }, []);
 
+  // Keep the tab title in sync with the data and the current view.
   useEffect(() => {
-    if (state.kind === "ready") document.title = state.site.company.name;
-  }, [state]);
+    if (state.kind !== "ready") return;
+    const { company, projects } = state.site;
+    const project =
+      route.name === "project" ? projects.find((p) => p.id === route.id) : undefined;
+    document.title = project ? `${project.name} — ${company.name}` : company.name;
+  }, [state, route]);
 
-  if (state.kind === "loading") return <p className="p-8">Loading…</p>;
-  if (state.kind === "error")
-    return <p className="p-8">Could not load the site data. {state.message}</p>;
+  // Start each view at the top.
+  const routeKey = route.name === "project" ? route.id : "home";
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [routeKey]);
 
-  const { company, projects } = state.site;
-
-  // Placeholder views — the real home and project pages get built on top of this.
-  if (route.name === "project") {
-    const p = projects.find((x) => x.id === route.id);
+  if (state.kind === "loading")
     return (
-      <main className="mx-auto max-w-3xl p-8">
-        <a href="#/" className="underline">
-          All projects
+      <p role="status" className="p-8 font-mono text-sm text-muted">
+        Loading…
+      </p>
+    );
+  if (state.kind === "error")
+    return (
+      <p role="alert" className="p-8 font-mono text-sm text-muted">
+        Could not load the site data. {state.message}
+      </p>
+    );
+
+  const { site } = state;
+
+  if (route.name === "project") {
+    // Placeholder — the full project page is the next step.
+    const p = site.projects.find((x) => x.id === route.id);
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-16 sm:px-8">
+        <a href="#/" className="font-mono text-sm text-muted hover:text-fg">
+          ← All projects
         </a>
         {p ? (
           <>
-            <h1 className="mt-4 text-3xl font-semibold break-words">{p.name}</h1>
-            {p.summary && <p className="mt-2 break-words">{p.summary}</p>}
+            <div className="mt-8">
+              <StatusText status={p.status} note={p.statusNote} />
+            </div>
+            <h1 dir="auto" className="mt-4 text-4xl font-semibold tracking-tight wrap-anywhere">
+              {p.name}
+            </h1>
+            {p.summary && (
+              <p dir="auto" className="mt-4 text-lg text-fg/85 wrap-anywhere">
+                {p.summary}
+              </p>
+            )}
           </>
         ) : (
-          <p className="mt-4">Project not found.</p>
+          <p className="mt-8">Project not found.</p>
         )}
       </main>
     );
   }
 
-  return (
-    <main className="mx-auto max-w-3xl p-8">
-      <h1 className="text-4xl font-semibold break-words">{company.name}</h1>
-      {company.tagline && <p className="mt-2 break-words">{company.tagline}</p>}
-      <ul className="mt-8 space-y-2">
-        {projects.map((p) => (
-          <li key={p.id}>
-            <a href={projectHref(p.id)} className="underline break-words">
-              {p.name}
-            </a>{" "}
-            <span className="text-sm opacity-70">({p.status})</span>
-          </li>
-        ))}
-      </ul>
-    </main>
-  );
+  return <Home site={site} />;
 }
