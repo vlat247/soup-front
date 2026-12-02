@@ -67,16 +67,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Brand mark and footer wordmark share the hero's spectral light. */
+/* Brand dot in the spectral light of the hero. */
 .brand-dot {
   background: conic-gradient(from 210deg, #1f33bd, #7349de, #ed4f85, #ff8c5c, #ffcc85, #faf2e3, #1f33bd);
 }
 
-.wordmark {
-  background: linear-gradient(100deg, #3a4fd6 0%, #8b5cf0 28%, #ef5a8c 52%, #ff9a66 72%, #ffd9a0 88%, #f6efe4 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+/* Footer backdrop: a faint 100px grid with a warm glow behind the dot wordmark. */
+.footer-grid {
+  background:
+    radial-gradient(55% 45% at 50% 32%, rgb(192 81 45 / 0.16), transparent 70%),
+    linear-gradient(rgb(255 255 255 / 0.035) 1px, transparent 1px) 0 0 / 100px 100px,
+    linear-gradient(90deg, rgb(255 255 255 / 0.035) 1px, transparent 1px) 0 0 / 100px 100px,
+    var(--ink);
 }
 
 /* Shown in place of the WebGL bowl when WebGL is unavailable. */

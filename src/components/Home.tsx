@@ -15,6 +15,7 @@ import { projectHref } from "@/lib/useHashRoute";
 import HeroArt, { type Disc } from "./HeroArt";
 import Story from "./Story";
 import type { Splash } from "./FallingTags";
+import DotWordmark from "./DotWordmark";
 import ProjectRow from "./ProjectRow";
 import { DataLink, scrollToId } from "./ui";
 
@@ -36,7 +37,7 @@ export default function Home({ site }: { site: Site }) {
         <Projects groups={groups} all={site.projects} />
         {hasAbout && <About company={company} />}
       </main>
-      <Footer company={company} ordered={ordered} />
+      <Footer company={company} />
     </>
   );
 }
@@ -475,63 +476,69 @@ function About({ company }: { company: Company }) {
 
 /* ---------- footer ---------- */
 
-function Footer({ company, ordered }: { company: Company; ordered: Project[] }) {
+/**
+ * Footer, after the current trysoup.dev: the company name as a dot matrix on
+ * a faint grid with a warm glow, then a compact row of who/what/links and a
+ * back-to-top button. Everything comes from the data.
+ */
+function Footer({ company }: { company: Company }) {
+  const about = company.about ?? [];
+  const madeBy = about.length > 1 ? about[about.length - 1] : undefined; // e.g. "made by … corporation"
+  const year = new Date().getFullYear();
   return (
-    <footer className="border-t border-line">
-      <div className="mx-auto max-w-6xl px-5 pt-16 pb-8 sm:px-8">
-        <div className="grid gap-12 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
-          <div className="min-w-0">
-            {company.tagline && (
-              <p dir="auto" className="max-w-sm text-muted wrap-anywhere">
-                {company.tagline}
+    <footer className="footer-grid relative overflow-hidden border-t border-line">
+      <div className="mx-auto max-w-7xl px-5 pt-16 pb-6 sm:px-8 sm:pt-24">
+        <DotWordmark text={company.name} />
+      </div>
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="flex flex-col gap-10 border-t border-line py-10 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex min-w-0 gap-4">
+            <BrandMark className="size-10 shrink-0" />
+            <div className="min-w-0 space-y-2 text-[0.95rem] leading-relaxed text-muted">
+              {company.tagline && (
+                <p dir="auto" className="text-fg/85 wrap-anywhere">
+                  {company.tagline}
+                </p>
+              )}
+              {madeBy && (
+                <p dir="auto" className="max-w-2xl wrap-anywhere">
+                  {madeBy}
+                </p>
+              )}
+              <p dir="auto" className="wrap-anywhere">
+                © {year} {company.name}
               </p>
-            )}
-          </div>
-
-          {ordered.length > 0 && (
-            <nav aria-label="All projects" className="min-w-0">
-              <p className="label">Projects</p>
-              <ul className="mt-5 space-y-2.5 text-sm">
-                {ordered.map((p) => (
-                  <li key={p.id}>
-                    <a href={projectHref(p.id)} dir="auto" className="text-muted wrap-anywhere transition-colors hover:text-fg">
-                      {p.name}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
-
-          {(company.links || company.email) && (
-            <div className="min-w-0">
-              <p className="label">Elsewhere</p>
-              <ul className="mt-5 space-y-2.5 text-sm">
-                {company.links?.map((l, i) => (
-                  <li key={`${l.url}-${i}`}>
-                    <DataLink link={l} className="text-muted transition-colors hover:text-fg" />
-                  </li>
-                ))}
-                {company.email && (
-                  <li>
-                    <EmailLink company={company} className="text-muted wrap-anywhere transition-colors hover:text-fg" />
-                  </li>
-                )}
-              </ul>
+              {(company.links || company.email) && (
+                <ul className="flex flex-wrap gap-x-5 gap-y-2 pt-2 font-mono text-[0.8125rem]">
+                  {company.links?.map((l, i) => (
+                    <li key={`${l.url}-${i}`}>
+                      <DataLink
+                        link={l}
+                        className="text-muted underline decoration-line-strong underline-offset-4 transition-colors hover:text-fg hover:decoration-fg"
+                      />
+                    </li>
+                  ))}
+                  {company.email && (
+                    <li>
+                      <EmailLink
+                        company={company}
+                        className="text-muted underline decoration-line-strong underline-offset-4 wrap-anywhere transition-colors hover:text-fg hover:decoration-fg"
+                      />
+                    </li>
+                  )}
+                </ul>
+              )}
             </div>
-          )}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0 })}
+            aria-label="Back to top"
+            className="grid size-14 shrink-0 place-items-center border border-line-strong text-lg text-fg transition-colors hover:border-fg hover:bg-ink-2"
+          >
+            <span aria-hidden="true">↑</span>
+          </button>
         </div>
-
-        <p
-          aria-hidden="true"
-          dir="auto"
-          className={`wordmark mt-24 -mb-[0.12em] pb-[0.2em] font-semibold leading-[0.9] tracking-[-0.06em] wrap-anywhere ${displaySize(
-            company.name,
-            ["text-[clamp(5rem,24vw,19rem)]", "text-[clamp(3.5rem,12vw,10rem)]", "text-[clamp(2.5rem,6vw,5rem)]"],
-          )}`}
-        >
-          {company.name}
-        </p>
       </div>
     </footer>
   );
