@@ -25,6 +25,7 @@ export interface Disc {
   y: number;
   r: number; // radius, CSS px
   heat: number; // 0..1: faster stir, brighter broth and halo
+  splash?: { x: number; y: number; age: number }; // impact point in bowl units (y up), seconds since impact
 }
 
 const VERT = `
@@ -42,6 +43,7 @@ uniform float uScale;  // buffer px per CSS px
 uniform float uTime;
 uniform float uStir;   // accumulated stirring phase
 uniform float uHeat;   // 0..1
+uniform vec3 uSplash;  // impact point (bowl units, y up) and seconds since impact
 
 float hash(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
@@ -149,8 +151,19 @@ void main() {
       q = rot(uStir + (1.0 - rq) * (1.1 + 1.4 * uHeat)) * q;
       vec2 w = vec2(fbm(q * 1.4 + vec2(0.0, t * 0.05)), fbm(q * 1.4 + vec2(4.1, -t * 0.04)));
       q += (w - 0.5) * (0.6 + 0.25 * uHeat);
-      float band = dot(q, normalize(vec2(0.8, 0.6))) * 1.15 + 0.2 * fbm(q * 3.0) + uStir * 0.17;
+      // Splash: a ring travelling out from where an ingredient landed.
+      vec2 sp = p - uSplash.xy;
+      float sd = length(sp);
+      float age = uSplash.z;
+      float fade = exp(-age * 2.4);
+      float front = age * 0.55;
+      float wave = sin((sd - front) * 42.0) * exp(-abs(sd - front) * 9.0) * fade;
+
+      float band = dot(q, normalize(vec2(0.8, 0.6))) * 1.15 + 0.2 * fbm(q * 3.0) + uStir * 0.17 + wave * 0.06;
       vec3 c = spectrum(band);
+      c *= 1.0 + wave * 0.5;
+      c += vec3(1.0, 0.95, 0.88) * exp(-pow((sd - front) * 22.0, 2.0)) * fade * 0.55; // crown
+      c += vec3(1.0) * exp(-sd * sd * 140.0) * exp(-age * 9.0) * 0.8;               // the plop
       c *= 0.5 + 0.5 * smoothstep(1.0, 0.5, rq);   // deeper toward the wall
       c *= smoothstep(1.0, 0.93, rq) * 0.6 + 0.4;  // meniscus shadow
       c *= 0.92 + 0.3 * uHeat;                     // glows when hot
@@ -250,6 +263,7 @@ export default function HeroArt({
       time: gl.getUniformLocation(program, "uTime"),
       stir: gl.getUniformLocation(program, "uStir"),
       heat: gl.getUniformLocation(program, "uHeat"),
+      splash: gl.getUniformLocation(program, "uSplash"),
     };
 
     const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -289,6 +303,8 @@ export default function HeroArt({
       gl!.uniform2f(u.center, (disc.x - rect.left) * scale, (rect.height - (disc.y - rect.top)) * scale);
       gl!.uniform1f(u.radius, disc.r * scale);
       gl!.uniform1f(u.heat, disc.heat);
+      const sp = disc.splash;
+      gl!.uniform3f(u.splash, sp?.x ?? 0, sp?.y ?? 0, sp ? sp.age : 99);
       gl!.uniform1f(u.stir, stir);
       gl!.uniform1f(u.time, START + (animate ? (now - t0) / 1000 : 0));
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);

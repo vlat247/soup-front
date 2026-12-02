@@ -14,6 +14,7 @@ import {
 import { projectHref } from "@/lib/useHashRoute";
 import HeroArt, { type Disc } from "./HeroArt";
 import Story from "./Story";
+import type { Splash } from "./FallingTags";
 import ProjectRow from "./ProjectRow";
 import { DataLink, scrollToId } from "./ui";
 
@@ -51,7 +52,7 @@ function Header({ name, primaryLink, hasAbout }: { name: string; primaryLink?: L
         className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-line-strong bg-ink/75 p-1 pl-4 text-sm shadow-[0_8px_30px_rgb(0_0_0/0.4)] backdrop-blur-md"
       >
         <a href="#/" title={name} className="flex min-w-0 items-center gap-2 pr-2 font-medium">
-          <span aria-hidden="true" className="brand-dot size-3 shrink-0 rounded-full" />
+          <BrandMark className="size-5 shrink-0" />
           <span dir="auto" className="max-w-[7rem] truncate sm:max-w-[14rem]">
             {name}
           </span>
@@ -73,6 +74,16 @@ function Header({ name, primaryLink, hasAbout }: { name: string; primaryLink?: L
         )}
       </nav>
     </header>
+  );
+}
+
+/** The mark: a terracotta tile with a white stroke, drawn inline. */
+function BrandMark({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="20 20 160 160" aria-hidden="true" className={className}>
+      <rect x="20" y="20" width="160" height="160" rx="32" fill="#C0512D" />
+      <line x1="58" y1="152" x2="142" y2="48" stroke="#fff" strokeWidth="22" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -108,6 +119,7 @@ function HeroAndStory(props: { company: Company; groups: Group[]; ordered: Proje
   const heroDiscRef = useRef<HTMLDivElement>(null);
   const stageDiscRef = useRef<HTMLDivElement>(null);
   const storyRef = useRef<HTMLElement>(null);
+  const splashRef = useRef<Splash | null>(null);
 
   const track = (): Disc | null => {
     const a = heroDiscRef.current?.getBoundingClientRect();
@@ -119,8 +131,10 @@ function HeroAndStory(props: { company: Company; groups: Group[]; ordered: Proje
     const vh = window.innerHeight;
     const t = easeInOut(clamp01((vh - story.top) / vh));
     const s = clamp01(-story.top / Math.max(1, story.height - vh));
-    const heat = clamp01((s - 0.2) / 0.6);
+    const heat = clamp01((s - 0.15) / 0.65);
+    const sp = splashRef.current;
     return {
+      splash: sp ? { x: sp.x, y: sp.y, age: (performance.now() - sp.t) / 1000 } : undefined,
       x: lerp(from.x, b.left + b.width / 2, t),
       y: lerp(from.y, b.top + b.height / 2, t),
       r: lerp(from.r, b.width / 2, t),
@@ -130,11 +144,15 @@ function HeroAndStory(props: { company: Company; groups: Group[]; ordered: Proje
 
   return (
     <div className="relative isolate">
-      <div aria-hidden="true" className="pointer-events-none sticky top-0 -z-10 -mb-[100svh] h-[100svh]">
-        <HeroArt track={track} fallback={heroDiscRef} />
+      {/* A layer as tall as hero + story; the canvas sticks to the viewport inside it
+          and is released exactly when the story ends. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+        <div className="sticky top-0 h-[100svh]">
+          <HeroArt track={track} fallback={heroDiscRef} />
+        </div>
       </div>
       <Hero {...props} discRef={heroDiscRef} />
-      <Story projects={props.ordered} groups={props.groups} storyRef={storyRef} stageDiscRef={stageDiscRef} />
+      <Story projects={props.ordered} groups={props.groups} storyRef={storyRef} stageDiscRef={stageDiscRef} splashRef={splashRef} />
     </div>
   );
 }

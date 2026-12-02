@@ -1,31 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import type { Feature, Project } from "@/lib/types";
 import type { StatusGroup } from "@/lib/status";
 import { displaySize, firstSentence } from "@/lib/text";
+import { applyFalling, measureTags, splashFor, type Splash, type TagLayout } from "./FallingTags";
 import { scrollToId } from "./ui";
 
 /**
  * Scroll story under the hero. The bowl glides from the hero to the centre
  * of a pinned stage, then:
- *   01 ingredients — project names drop into the bowl one by one;
+ *   01 ingredients — each project's tag hops and falls into the bowl, which
+ *      splashes as it lands;
  *   02 how it works — the featured project's features light up as steps;
  *   03 served — what can be used today, by status.
  * Everything comes from the data, so the story works for any company.
  *
- * Scroll progress is written to the CSS variable --s (0..1) on the stage;
- * the falling chips animate from it in pure CSS. Only the phase and step
- * indexes are React state. Under prefers-reduced-motion the story is a
- * static three-column section instead.
+ * Only the phase and step indexes are React state; the tags are posed
+ * directly from the scroll position. Under prefers-reduced-motion the
+ * story is a static three-column section instead.
  */
 
 type Group = { group: StatusGroup; projects: Project[] };
 
-const MAX_CHIPS = 8;
-const MOBILE_CHIPS = 5;
+const MAX_TAGS = 8;
+const MOBILE_TAGS = 4;
 const MAX_STEPS = 4;
-const CHIP_DUR = 0.07; // share of the scroll one chip takes to fall
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -47,87 +47,92 @@ interface Props {
   groups: Group[];
   storyRef: RefObject<HTMLElement | null>;
   stageDiscRef: RefObject<HTMLDivElement | null>;
+  splashRef: RefObject<Splash | null>;
 }
 
-export default function Story({ projects, groups, storyRef, stageDiscRef }: Props) {
+export default function Story({ projects, groups, storyRef, stageDiscRef, splashRef }: Props) {
   const reduce = useReducedMotion();
   const featured = projects.find((p) => p.features && p.features.length > 1) ?? projects.find((p) => p.features);
   const steps = featured?.features?.slice(0, MAX_STEPS) ?? [];
   const hasSteps = steps.length > 0;
-  // Where each phase ends, as a share of the story's scroll.
-  const p1 = hasSteps ? 0.36 : 0.5;
-  const p2 = hasSteps ? 0.76 : 0.5;
+  // Where each phase ends, as a share of the story's scroll. The tags fall
+  // across the whole first phase, so no stretch of scrolling is empty.
+  const p1 = hasSteps ? 0.42 : 0.6;
+  const p2 = hasSteps ? 0.8 : p1;
 
   const stageRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<TagLayout | null>(null);
+  const dropsRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState(0);
   const [step, setStep] = useState(0);
 
-  // Scroll → --s on the stage, --story-t on the root (fades the hero callouts), phase and step.
   useEffect(() => {
     if (reduce) {
       document.documentElement.style.removeProperty("--story-t");
       return;
     }
     let raf = 0;
+    let prevS = 0;
+
+    const measure = () => {
+      const area = areaRef.current;
+      const disc = stageDiscRef.current;
+      if (!area || !disc) return;
+      // Measure tags at rest.
+      area.querySelectorAll<HTMLElement>("[data-tag]").forEach((el) => (el.style.transform = "none"));
+      layoutRef.current = measureTags(area, disc);
+    };
+
     const update = () => {
       raf = 0;
       const story = storyRef.current;
-      const stage = stageRef.current;
-      if (!story || !stage) return;
+      if (!story) return;
       const vh = window.innerHeight;
       const r = story.getBoundingClientRect();
       const s = clamp01(-r.top / Math.max(1, r.height - vh));
-      stage.style.setProperty("--s", s.toFixed(4));
       document.documentElement.style.setProperty("--story-t", clamp01((vh - r.top) / vh).toFixed(3));
       setPhase(s < p1 ? 0 : s < p2 ? 1 : 2);
       if (hasSteps) {
         setStep(Math.min(steps.length - 1, Math.max(0, Math.floor((s - p1) / ((p2 - p1) / steps.length)))));
       }
+      const L = layoutRef.current;
+      if (L) {
+        for (const k of applyFalling(s, prevS, 0, p1 - 0.02, L)) splashRef.current = splashFor(k, L, dropsRef);
+      }
+      prevS = s;
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
     };
+    const onResize = () => {
+      measure();
+      onScroll();
+    };
+
+    measure();
     update();
+    const ro = new ResizeObserver(onResize);
+    if (areaRef.current) ro.observe(areaRef.current);
+    document.fonts?.ready.then(onResize);
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
+    window.addEventListener("resize", onResize);
     return () => {
       cancelAnimationFrame(raf);
+      ro.disconnect();
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
+      window.removeEventListener("resize", onResize);
     };
-  }, [reduce, storyRef, p1, p2, hasSteps, steps.length]);
-
-  // Each chip needs its offset to the bowl's centre to fall into it.
-  useEffect(() => {
-    if (reduce) return;
-    const area = areaRef.current;
-    const disc = stageDiscRef.current;
-    if (!area || !disc) return;
-    const measure = () => {
-      const cx = disc.offsetLeft + disc.offsetWidth / 2;
-      const cy = disc.offsetTop + disc.offsetHeight / 2;
-      area.querySelectorAll<HTMLElement>("[data-chip]").forEach((el) => {
-        el.style.setProperty("--dx", String(cx - (el.offsetLeft + el.offsetWidth / 2)));
-        el.style.setProperty("--dy", String(cy - (el.offsetTop + el.offsetHeight / 2)));
-      });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(area);
-    document.fonts?.ready.then(measure);
-    return () => ro.disconnect();
-  }, [reduce, stageDiscRef, projects]);
+  }, [reduce, storyRef, stageDiscRef, splashRef, p1, p2, hasSteps, steps.length, projects]);
 
   if (reduce) return <StaticStory projects={projects} groups={groups} featured={featured} steps={steps} />;
 
-  const chips = projects.slice(0, MAX_CHIPS);
-  const more = projects.length - chips.length;
-  const chipSpan = Math.max(0.05, p1 - CHIP_DUR - 0.04); // spread of chip start times
+  const tags = projects.slice(0, MAX_TAGS);
+  const more = projects.length - tags.length;
 
   return (
-    <section ref={storyRef} aria-label="How it comes together" className="relative h-[380svh] border-b border-line">
-      <div ref={stageRef} className="sticky top-0 h-[100svh] overflow-hidden" style={{ "--s": 0 } as CSSProperties}>
+    <section ref={storyRef} aria-label="How it comes together" className="relative h-[320svh] border-b border-line">
+      <div ref={stageRef} className="sticky top-0 h-[100svh] overflow-hidden">
         <div className="mx-auto grid h-full max-w-6xl grid-rows-[auto_minmax(0,1fr)] gap-6 px-5 pt-24 pb-8 sm:px-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:grid-rows-1 lg:items-center lg:gap-10 lg:py-16">
           {/* Text: one panel per phase, stacked in the same cell. */}
           <div className="grid min-w-0 [&>*]:col-start-1 [&>*]:row-start-1">
@@ -174,38 +179,23 @@ export default function Story({ projects, groups, storyRef, stageDiscRef }: Prop
             </Panel>
           </div>
 
-          {/* Stage: the chips waiting above the bowl, and the bowl's place. */}
-          {/* On phones it is pinned to the bottom of the stage, below the text. */}
+          {/* Stage: ingredient tags waiting above the bowl, and the bowl's place.
+              On phones it is pinned to the bottom of the stage, below the text. */}
           <div
             ref={areaRef}
             className="relative flex min-h-0 flex-col items-center justify-center max-lg:absolute max-lg:inset-x-5 max-lg:bottom-[5svh] sm:max-lg:inset-x-8 lg:h-full"
           >
-            <ul aria-hidden="true" className={`flex max-w-lg flex-wrap justify-center gap-2 ${phase > 0 ? "invisible" : ""}`}>
-              {chips.map((p, i) => (
-                <li
-                  key={p.id}
-                  data-chip
-                  title={p.name}
-                  className={`story-chip flex max-w-[11rem] items-center gap-2 rounded-full border border-line-strong bg-ink/80 px-3.5 py-1.5 text-sm text-fg backdrop-blur sm:max-w-[15rem] ${
-                    i >= MOBILE_CHIPS ? "max-sm:hidden" : ""
-                  }`}
-                  style={{ "--start": (0.02 + (chips.length > 1 ? (i / (chips.length - 1)) * chipSpan : 0)).toFixed(3), "--dur": CHIP_DUR } as CSSProperties}
-                >
-                  <span className={`size-1.5 shrink-0 rounded-full ${p.status === "released" ? "bg-accent" : "bg-faint"}`} />
-                  <span dir="auto" className="min-w-0 truncate">
-                    {p.name}
-                  </span>
-                </li>
+            <ul aria-hidden="true" className={`flex max-w-xl flex-wrap justify-center gap-2.5 ${phase > 0 ? "invisible" : ""}`}>
+              {tags.map((p, i) => (
+                <IngredientTag key={p.id} project={p} className={i >= MOBILE_TAGS ? "max-sm:hidden" : ""} />
               ))}
-              {projects.length > MOBILE_CHIPS && (
-                <MoreChip count={projects.length - MOBILE_CHIPS} start={0.02 + chipSpan} className="sm:hidden" />
-              )}
-              {more > 0 && <MoreChip count={more} start={0.02 + chipSpan} className="max-sm:hidden" />}
+              {projects.length > MOBILE_TAGS && <MoreTag count={projects.length - MOBILE_TAGS} className="sm:hidden" />}
+              {more > 0 && <MoreTag count={more} className="max-sm:hidden" />}
             </ul>
 
             {/* HeroArt draws the bowl exactly where this square sits. */}
-            <div className="flex w-full justify-center pt-[4svh] lg:pt-[10svh]">
-              <div ref={stageDiscRef} className="relative aspect-square w-[min(62vw,30svh)] lg:w-[min(100%,28rem,50svh)]">
+            <div className="flex w-full justify-center pt-[6svh] lg:pt-[10svh]">
+              <div ref={stageDiscRef} className="relative aspect-square w-[min(62vw,30svh)] lg:w-[min(100%,28rem,48svh)]">
                 {hasSteps && (
                   <StepCallout visible={phase === 1} label={`${String(step + 1).padStart(2, "0")} · ${steps[step]?.title ?? ""}`} />
                 )}
@@ -213,6 +203,9 @@ export default function Story({ projects, groups, storyRef, stageDiscRef }: Prop
             </div>
           </div>
         </div>
+
+        {/* Pixel droplets from the splashes. */}
+        <div ref={dropsRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10" />
       </div>
     </section>
   );
@@ -220,14 +213,33 @@ export default function Story({ projects, groups, storyRef, stageDiscRef }: Prop
 
 /* ---------- pieces ---------- */
 
-function MoreChip({ count, start, className }: { count: number; start: number; className: string }) {
+/** A project as an ingredient tag: status pixel, name, path; corner brackets light up when held. */
+function IngredientTag({ project: p, className }: { project: Project; className: string }) {
   return (
     <li
-      data-chip
-      className={`story-chip rounded-full border border-dashed border-line-strong px-3.5 py-1.5 font-mono text-xs text-muted ${className}`}
-      style={{ "--start": start.toFixed(3), "--dur": CHIP_DUR } as CSSProperties}
+      data-tag
+      data-label={`~/${p.id}`}
+      title={p.name}
+      className={`story-tag min-w-0 max-w-[11rem] px-3 py-2 will-change-transform sm:max-w-[13rem] ${className}`}
     >
+      <span className="flex items-center gap-2">
+        <span aria-hidden="true" className={`size-1.5 shrink-0 ${p.status === "released" ? "bg-accent" : "bg-faint"}`} />
+        <span dir="auto" className="min-w-0 truncate text-sm font-medium">
+          {p.name}
+        </span>
+      </span>
+      <span dir="ltr" className="mt-0.5 block truncate font-mono text-[10px] text-faint">
+        ~/{p.id}
+      </span>
+    </li>
+  );
+}
+
+function MoreTag({ count, className }: { count: number; className: string }) {
+  return (
+    <li data-tag data-label={`+${count} more`} className={`story-tag px-3 py-2 font-mono text-xs text-muted will-change-transform ${className}`}>
       +{count} more
+      <span className="mt-0.5 block text-[10px] text-faint">in the list below</span>
     </li>
   );
 }
@@ -293,7 +305,9 @@ function ServedList({ groups }: { groups: Group[] }) {
     <ul className="mt-5 space-y-2.5 sm:mt-7 sm:space-y-4">
       {groups.map(({ group, projects }) => (
         <li key={group.key} className="flex items-baseline gap-4">
-          <span className="w-10 shrink-0 text-right text-2xl font-semibold tracking-[-0.04em] tabular-nums sm:w-12 sm:text-3xl">{projects.length}</span>
+          <span className="w-10 shrink-0 text-right text-2xl font-semibold tracking-[-0.04em] tabular-nums sm:w-12 sm:text-3xl">
+            {projects.length}
+          </span>
           <span className="min-w-0">
             <span dir="auto" className="flex items-center gap-2 text-lg font-medium wrap-anywhere">
               {group.key === "released" && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent" />}
