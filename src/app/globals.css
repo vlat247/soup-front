@@ -1,24 +1,16 @@
 @import "tailwindcss";
 
-/* Dark, technical palette inspired by ASCII / dither artwork:
-   near-black ink, navy → violet → coral glow. */
+/* Poster palette: near-black ink, hairlines, off-white type and a single
+   warm accent. Colour lives in the hero artwork; the interface stays quiet. */
 :root {
-  --ink: #07080c;
-  --ink-2: #0d0f17;
-  --line: #1e2230;
-  --line-strong: #2e3446;
-  --fg: #ecebe7;
-  --muted: #9a9fb0;
-  --faint: #8088a0;
-  --navy: #1b2350;
-  --violet: #7a5cc4;
-  --coral: #f0907a;
-
-  --ready: #6ee7a8;
-  --beta: #f5c063;
-  --soon: #9fb0ff;
-  --archived: #8b90a0;
-  --other: #c8b6ff;
+  --ink: #09090b;
+  --ink-2: #0f0f12;
+  --line: #1f1f24;
+  --line-strong: #2e2e35;
+  --fg: #ededed;
+  --muted: #a1a1aa;
+  --faint: #84848e;
+  --accent: #ff7a50;
 }
 
 @theme inline {
@@ -29,14 +21,7 @@
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
-  --color-coral: var(--coral);
-  --color-violet: var(--violet);
-
-  --color-ready: var(--ready);
-  --color-beta: var(--beta);
-  --color-soon: var(--soon);
-  --color-archived: var(--archived);
-  --color-other: var(--other);
+  --color-accent: var(--accent);
 
   --font-sans: var(--font-geist-sans), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
@@ -56,17 +41,62 @@ body {
   background: var(--ink);
   color: var(--fg);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 ::selection {
-  background: var(--coral);
+  background: var(--accent);
   color: var(--ink);
 }
 
 :focus-visible {
-  outline: 2px solid var(--coral);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 2px;
+}
+
+/* Small uppercase mono labels, as on a spec sheet. */
+.label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Brand mark and footer wordmark share the hero's spectral light. */
+.brand-dot {
+  background: conic-gradient(from 210deg, #1f33bd, #7349de, #ed4f85, #ff8c5c, #ffcc85, #faf2e3, #1f33bd);
+}
+
+.wordmark {
+  background: linear-gradient(100deg, #3a4fd6 0%, #8b5cf0 28%, #ef5a8c 52%, #ff9a66 72%, #ffd9a0 88%, #f6efe4 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Shown in place of the WebGL bowl when WebGL is unavailable. */
+.hero-disc-fallback::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 210deg,
+    #1f33bd,
+    #7349de,
+    #ed4f85,
+    #ff8c5c,
+    #ffcc85,
+    #faf2e3,
+    #1f33bd
+  );
+  box-shadow: 0 0 140px rgb(115 73 222 / 0.35);
 }
 
 @media (prefers-reduced-motion: reduce) {

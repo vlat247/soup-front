@@ -16,15 +16,6 @@ export function StatusText({ status, note }: { status: string; note?: string }) 
   );
 }
 
-/** Label in the mono "spec sheet" style used across the page. */
-export function Eyebrow({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <p className={`font-mono text-xs uppercase tracking-[0.2em] text-faint ${className}`}>
-      {children}
-    </p>
-  );
-}
-
 /** A link from data. URLs are already restricted to http(s)/mailto by the loader. */
 export function DataLink({
   link,
