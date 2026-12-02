@@ -41,24 +41,36 @@ export default function Home({ site }: { site: Site }) {
 
 /* ---------- header ---------- */
 
+/** Floating pill navigation, centred at the top of the screen. */
 function Header({ name, primaryLink, hasAbout }: { name: string; primaryLink?: Link; hasAbout: boolean }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-ink/75 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-5 sm:px-8">
-        <a href="#/" className="flex min-w-0 items-center gap-2.5 text-[0.95rem] font-semibold tracking-[-0.01em]">
-          <span aria-hidden="true" className="brand-dot size-3.5 shrink-0 rounded-full" />
-          <span dir="auto" className="truncate" title={name}>
+    <header className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-3">
+      <nav
+        aria-label="Main"
+        className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-line-strong bg-ink/75 p-1 pl-4 text-sm shadow-[0_8px_30px_rgb(0_0_0/0.4)] backdrop-blur-md"
+      >
+        <a href="#/" title={name} className="flex min-w-0 items-center gap-2 pr-2 font-medium">
+          <span aria-hidden="true" className="brand-dot size-3 shrink-0 rounded-full" />
+          <span dir="auto" className="max-w-[7rem] truncate sm:max-w-[14rem]">
             {name}
           </span>
         </a>
-        <nav aria-label="Sections" className="flex shrink-0 items-center gap-6 text-sm text-muted">
-          <SectionLink id="projects">Projects</SectionLink>
-          {hasAbout && <SectionLink id="about">About</SectionLink>}
-          {primaryLink && (
-            <DataLink link={primaryLink} className="hidden transition-colors hover:text-fg sm:inline" />
-          )}
-        </nav>
-      </div>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-line-strong" />
+        <SectionLink id="projects" className="rounded-full px-3 py-1.5 text-muted">
+          Projects
+        </SectionLink>
+        {hasAbout && (
+          <SectionLink id="about" className="hidden rounded-full px-3 py-1.5 text-muted sm:inline">
+            About
+          </SectionLink>
+        )}
+        {primaryLink && (
+          <DataLink
+            link={primaryLink}
+            className="ml-1 shrink-0 rounded-full bg-accent px-4 py-1.5 font-medium text-ink transition-colors hover:bg-[#ff9470]"
+          />
+        )}
+      </nav>
     </header>
   );
 }
@@ -101,8 +113,8 @@ function Hero({
     <section aria-labelledby="hero-title" className="relative isolate overflow-hidden border-b border-line">
       <HeroArt discRef={discRef} />
 
-      <div className="mx-auto grid max-w-6xl px-5 sm:px-8 lg:min-h-[calc(100svh-15rem)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-10">
-        <div className="flex min-w-0 flex-col justify-center pt-16 sm:pt-24 lg:py-20">
+      <div className="mx-auto grid max-w-6xl px-5 sm:px-8 lg:min-h-[calc(100svh-11rem)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-10">
+        <div className="flex min-w-0 flex-col justify-center pt-28 sm:pt-32 lg:pt-28 lg:pb-16">
           <p className="label">
             {count} {count === 1 ? "project" : "projects"}
             {latest && <> · Updated {formatMonth(latest)}</>}
@@ -296,7 +308,7 @@ function Projects({ groups, all }: { groups: Group[]; all: Project[] }) {
   const byId = new Map(all.map((p) => [p.id, p]));
   let number = 0;
   return (
-    <section id="projects" aria-labelledby="projects-title" className="scroll-mt-16">
+    <section id="projects" aria-labelledby="projects-title" className="scroll-mt-20">
       <div className="mx-auto max-w-6xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
         <div className="flex items-baseline justify-between gap-6">
           <p className="label">Projects</p>
@@ -357,7 +369,7 @@ function Projects({ groups, all }: { groups: Group[]; all: Project[] }) {
 function About({ company }: { company: Company }) {
   const [lead, ...rest] = company.about ?? [];
   return (
-    <section id="about" aria-labelledby="about-title" className="scroll-mt-16">
+    <section id="about" aria-labelledby="about-title" className="scroll-mt-20">
       <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8 sm:py-32">
         <div className="flex items-baseline justify-between gap-6 border-t border-line pt-5">
           <p className="label">About</p>
