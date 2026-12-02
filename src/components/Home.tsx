@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import type { Company, Link, Project, Site } from "@/lib/types";
 import { groupProjects, statusGroup, type StatusGroup } from "@/lib/status";
 import {
@@ -12,7 +12,8 @@ import {
   pickHighlights,
 } from "@/lib/text";
 import { projectHref } from "@/lib/useHashRoute";
-import HeroArt from "./HeroArt";
+import HeroArt, { type Disc } from "./HeroArt";
+import Story from "./Story";
 import ProjectRow from "./ProjectRow";
 import { DataLink, scrollToId } from "./ui";
 
@@ -29,7 +30,7 @@ export default function Home({ site }: { site: Site }) {
     <>
       <Header name={company.name} primaryLink={primaryLink} hasAbout={hasAbout} />
       <main id="main">
-        <Hero company={company} groups={groups} ordered={ordered} primaryLink={primaryLink} />
+        <HeroAndStory company={company} groups={groups} ordered={ordered} primaryLink={primaryLink} />
         <Numbers projects={ordered} />
         <Projects groups={groups} all={site.projects} />
         {hasAbout && <About company={company} />}
@@ -93,25 +94,70 @@ function SectionLink({ id, className = "", children }: { id: string; className?:
 
 /* ---------- hero ---------- */
 
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/**
+ * The hero and the scroll story share one bowl. Its canvas is pinned to the
+ * viewport for as long as either is on screen; `track` tells it where to
+ * draw: at the hero's square first, gliding to the story's stage square as
+ * the story scrolls in, heating up as the story goes on.
+ */
+function HeroAndStory(props: { company: Company; groups: Group[]; ordered: Project[]; primaryLink?: Link }) {
+  const heroDiscRef = useRef<HTMLDivElement>(null);
+  const stageDiscRef = useRef<HTMLDivElement>(null);
+  const storyRef = useRef<HTMLElement>(null);
+
+  const track = (): Disc | null => {
+    const a = heroDiscRef.current?.getBoundingClientRect();
+    if (!a || !a.width) return null;
+    const from = { x: a.left + a.width / 2, y: a.top + a.height / 2, r: a.width / 2 };
+    const b = stageDiscRef.current?.getBoundingClientRect();
+    const story = storyRef.current?.getBoundingClientRect();
+    if (!b || !b.width || !story) return { ...from, heat: 0 };
+    const vh = window.innerHeight;
+    const t = easeInOut(clamp01((vh - story.top) / vh));
+    const s = clamp01(-story.top / Math.max(1, story.height - vh));
+    const heat = clamp01((s - 0.2) / 0.6);
+    return {
+      x: lerp(from.x, b.left + b.width / 2, t),
+      y: lerp(from.y, b.top + b.height / 2, t),
+      r: lerp(from.r, b.width / 2, t),
+      heat: heat * heat * (3 - 2 * heat),
+    };
+  };
+
+  return (
+    <div className="relative isolate">
+      <div aria-hidden="true" className="pointer-events-none sticky top-0 -z-10 -mb-[100svh] h-[100svh]">
+        <HeroArt track={track} fallback={heroDiscRef} />
+      </div>
+      <Hero {...props} discRef={heroDiscRef} />
+      <Story projects={props.ordered} groups={props.groups} storyRef={storyRef} stageDiscRef={stageDiscRef} />
+    </div>
+  );
+}
+
 function Hero({
   company,
   groups,
   ordered,
   primaryLink,
+  discRef,
 }: {
   company: Company;
   groups: Group[];
   ordered: Project[];
   primaryLink?: Link;
+  discRef: RefObject<HTMLDivElement | null>;
 }) {
-  const discRef = useRef<HTMLDivElement>(null);
   const latest = latestUpdate(ordered);
   const [first, second] = groups;
   const count = ordered.length;
 
   return (
-    <section aria-labelledby="hero-title" className="relative isolate overflow-hidden border-b border-line">
-      <HeroArt discRef={discRef} />
+    <section aria-labelledby="hero-title" className="relative border-b border-line">
 
       <div className="mx-auto grid max-w-6xl px-5 sm:px-8 lg:min-h-[calc(100svh-11rem)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-10">
         <div className="flex min-w-0 flex-col justify-center pt-28 sm:pt-32 lg:pt-28 lg:pb-16">
@@ -158,8 +204,10 @@ function Hero({
         {/* The bowl is drawn by HeroArt exactly where this square sits. */}
         <div className="flex items-center justify-center py-16 lg:py-14">
           <div ref={discRef} className="relative aspect-square w-[min(78vw,26rem)] lg:w-[min(100%,33rem,58svh)]">
-            {first && <Callout corner="top" group={first} />}
-            {second && <Callout corner="bottom" group={second} />}
+            <div className="hero-callouts absolute inset-0">
+              {first && <Callout corner="top" group={first} />}
+              {second && <Callout corner="bottom" group={second} />}
+            </div>
           </div>
         </div>
       </div>
@@ -215,7 +263,9 @@ function Glance({ projects }: { projects: Project[] }) {
   if (!shown.length) return null;
   const rest = projects.length - shown.length;
   return (
-    <div className="mx-auto max-w-6xl px-5 pb-10 sm:px-8 lg:pb-12">
+    // Solid backdrop: the bowl glides underneath this strip on its way to the story.
+    <div className="relative bg-ink/85 backdrop-blur-md">
+    <div className="mx-auto max-w-6xl px-5 pt-6 pb-10 sm:px-8 lg:pb-12">
       <div className="flex items-baseline justify-between gap-4 pb-5">
         <p className="label">Index</p>
         {rest > 0 && (
@@ -252,6 +302,7 @@ function Glance({ projects }: { projects: Project[] }) {
           );
         })}
       </ol>
+    </div>
     </div>
   );
 }

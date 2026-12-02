@@ -3,20 +3,29 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 /**
- * Hero artwork: a bowl of soup seen from above, drawn by a WebGL fragment
- * shader. The broth is a slowly stirred spectral gradient printed through a
- * halftone screen; hairline ripples spread around the bowl on a dark field
- * with faint axes, a few stars and film grain.
+ * The bowl of soup seen from above, drawn by a WebGL fragment shader. The
+ * broth is a stirred spectral gradient printed through a halftone screen;
+ * hairline ripples spread around the bowl on a dark field with faint axes,
+ * a few stars and film grain.
  *
- * The canvas covers the whole hero. The bowl is drawn where the `disc`
- * element sits in the layout, so HTML callouts placed inside that element
- * always line up with it. Decorative only (aria-hidden).
+ * Where the bowl sits, how big it is and how "hot" it is come from `track`,
+ * read on every frame, so the page can move it with the scroll (from the
+ * hero to the centre of the story) and heat it up as the story goes on.
+ * Decorative only (aria-hidden).
  *
- * Performance: one full-screen triangle per frame on the GPU, ~30 fps,
- * paused off-screen and in background tabs; one still frame under
- * prefers-reduced-motion. Without WebGL the disc element gets a CSS
- * gradient instead (class `hero-disc-fallback`).
+ * Performance: one full-screen triangle per frame on the GPU — 60 fps while
+ * the page scrolls, 30 fps when idle, paused off-screen and in background
+ * tabs. Under prefers-reduced-motion nothing animates on its own; it only
+ * redraws when the page scrolls or resizes. Without WebGL the `fallback`
+ * element gets a CSS gradient instead (class `hero-disc-fallback`).
  */
+
+export interface Disc {
+  x: number; // centre, viewport CSS px
+  y: number;
+  r: number; // radius, CSS px
+  heat: number; // 0..1: faster stir, brighter broth and halo
+}
 
 const VERT = `
 attribute vec2 aPos;
@@ -31,6 +40,8 @@ uniform vec2 uCenter;  // bowl centre, buffer px (origin bottom-left)
 uniform float uRadius; // bowl radius, buffer px
 uniform float uScale;  // buffer px per CSS px
 uniform float uTime;
+uniform float uStir;   // accumulated stirring phase
+uniform float uHeat;   // 0..1
 
 float hash(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
@@ -90,18 +101,18 @@ void main() {
   vec3 col = vec3(0.035, 0.035, 0.043);
   float outside = smoothstep(1.0, 1.0 + 2.0 * px, r);
 
-  // Spectral halo around the bowl, softer on the shadow side.
+  // Spectral halo around the bowl, softer on the shadow side, stronger when hot.
   float ang = atan(p.y, p.x);
-  vec3 halo = spectrum(ang / 6.28318 + t * 0.012 + 0.3);
+  vec3 halo = spectrum(ang / 6.28318 + uStir * 0.17 + 0.3);
   float shadow = 0.55 + 0.45 * dot(normalize(p + 1e-4), L);
-  col += halo * 0.13 * exp(-max(r - 1.0, 0.0) * 3.0) * shadow * outside;
+  col += halo * (0.13 + 0.2 * uHeat) * exp(-max(r - 1.0, 0.0) * (3.0 - uHeat)) * shadow * outside;
 
-  // Hairline ripples spreading outward.
-  float x = (r - 1.0) * 9.0 - t * 0.05;
+  // Hairline ripples spreading outward (faster when hot).
+  float x = (r - 1.0) * 9.0 - t * 0.05 - uStir * 0.25 * uHeat;
   float dist = abs(x - floor(x + 0.5)) / 9.0 / css; // CSS px to the nearest ring
   float ring = 1.0 - smoothstep(0.0, 1.0, dist);
   float ringFade = exp(-max(r - 1.0, 0.0) * 0.95) * smoothstep(1.03, 1.12, r);
-  col += vec3(0.62, 0.62, 0.70) * ring * 0.16 * ringFade;
+  col += vec3(0.62, 0.62, 0.70) * ring * (0.16 + 0.08 * uHeat) * ringFade;
 
   // Faint axes through the centre, like a technical drawing.
   float ax = abs(frag.y - uCenter.y) / uScale;
@@ -135,13 +146,14 @@ void main() {
     if (r < wallIn + 2.0 * px) {
       vec2 q = p / wallIn;
       float rq = length(q);
-      q = rot(t * 0.07 + (1.0 - rq) * 1.1) * q;
+      q = rot(uStir + (1.0 - rq) * (1.1 + 1.4 * uHeat)) * q;
       vec2 w = vec2(fbm(q * 1.4 + vec2(0.0, t * 0.05)), fbm(q * 1.4 + vec2(4.1, -t * 0.04)));
-      q += (w - 0.5) * 0.6;
-      float band = dot(q, normalize(vec2(0.8, 0.6))) * 1.15 + 0.2 * fbm(q * 3.0) + t * 0.012;
+      q += (w - 0.5) * (0.6 + 0.25 * uHeat);
+      float band = dot(q, normalize(vec2(0.8, 0.6))) * 1.15 + 0.2 * fbm(q * 3.0) + uStir * 0.17;
       vec3 c = spectrum(band);
       c *= 0.5 + 0.5 * smoothstep(1.0, 0.5, rq);   // deeper toward the wall
       c *= smoothstep(1.0, 0.93, rq) * 0.6 + 0.4;  // meniscus shadow
+      c *= 0.92 + 0.3 * uHeat;                     // glows when hot
       vec2 hl = p - vec2(-0.3, 0.34);
       c += vec3(1.0, 0.97, 0.92) * exp(-dot(hl, hl) * 9.0) * 0.32;
 
@@ -182,18 +194,26 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
 }
 
 const MAX_PIXELS = 2_400_000; // cap the drawing buffer on very large screens
-const FPS = 30;
+const IDLE_FPS = 30;
 const START = 9; // seconds into the animation for the first frame
 
-export default function HeroArt({ discRef }: { discRef: RefObject<HTMLElement | null> }) {
+export default function HeroArt({
+  track,
+  fallback,
+}: {
+  track: () => Disc | null;
+  fallback: RefObject<HTMLElement | null>;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const trackRef = useRef(track);
+  useEffect(() => {
+    trackRef.current = track; // always read the latest positions without restarting WebGL
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const disc = discRef.current;
-    if (!canvas || !disc) return;
-
-    const fallback = () => disc.classList.add("hero-disc-fallback");
+    if (!canvas) return;
+    const showFallback = () => fallback.current?.classList.add("hero-disc-fallback");
 
     const gl = canvas.getContext("webgl", {
       alpha: false,
@@ -202,16 +222,16 @@ export default function HeroArt({ discRef }: { discRef: RefObject<HTMLElement | 
       stencil: false,
       powerPreference: "low-power",
     });
-    if (!gl) return fallback();
+    if (!gl) return showFallback();
 
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
     const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
     const program = gl.createProgram();
-    if (!vs || !fs || !program) return fallback();
+    if (!vs || !fs || !program) return showFallback();
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return fallback();
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return showFallback();
     gl.useProgram(program);
 
     // One triangle that covers the whole viewport.
@@ -228,79 +248,98 @@ export default function HeroArt({ discRef }: { discRef: RefObject<HTMLElement | 
       radius: gl.getUniformLocation(program, "uRadius"),
       scale: gl.getUniformLocation(program, "uScale"),
       time: gl.getUniformLocation(program, "uTime"),
+      stir: gl.getUniformLocation(program, "uStir"),
+      heat: gl.getUniformLocation(program, "uHeat"),
     };
 
     const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
     let last = 0;
+    let lastScroll = -Infinity;
     let visible = true;
     let lost = false;
-    const t0 = performance.now();
+    let scale = 1;
+    let stir = START * 0.07;
+    let prevNow = performance.now();
+    const t0 = prevNow;
 
     function layout() {
       const rect = canvas!.getBoundingClientRect();
       if (!rect.width || !rect.height) return false;
-      let scale = Math.min(window.devicePixelRatio || 1, 1.5);
+      scale = Math.min(window.devicePixelRatio || 1, 1.5);
       if (rect.width * rect.height * scale * scale > MAX_PIXELS) {
         scale = Math.sqrt(MAX_PIXELS / (rect.width * rect.height));
       }
       canvas!.width = Math.round(rect.width * scale);
       canvas!.height = Math.round(rect.height * scale);
       gl!.viewport(0, 0, canvas!.width, canvas!.height);
-
-      const d = disc!.getBoundingClientRect();
-      const cx = d.left - rect.left + d.width / 2;
-      const cy = d.top - rect.top + d.height / 2;
       gl!.uniform2f(u.res, canvas!.width, canvas!.height);
-      gl!.uniform2f(u.center, cx * scale, (rect.height - cy) * scale);
-      gl!.uniform1f(u.radius, (d.width / 2) * scale);
       gl!.uniform1f(u.scale, scale);
       return true;
     }
 
     function draw(now: number) {
       if (lost) return;
-      const t = START + (animate ? (now - t0) / 1000 : 0);
-      gl!.uniform1f(u.time, t);
+      const disc = trackRef.current();
+      if (!disc) return;
+      const rect = canvas!.getBoundingClientRect();
+      const dt = Math.min(0.1, (now - prevNow) / 1000);
+      prevNow = now;
+      if (animate) stir += dt * (0.07 + 0.5 * disc.heat);
+      gl!.uniform2f(u.center, (disc.x - rect.left) * scale, (rect.height - (disc.y - rect.top)) * scale);
+      gl!.uniform1f(u.radius, disc.r * scale);
+      gl!.uniform1f(u.heat, disc.heat);
+      gl!.uniform1f(u.stir, stir);
+      gl!.uniform1f(u.time, START + (animate ? (now - t0) / 1000 : 0));
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);
     }
 
     function frame(now: number) {
       raf = requestAnimationFrame(frame);
-      if (!visible || document.hidden || now - last < 1000 / FPS) return;
+      if (!visible || document.hidden) return;
+      const scrolling = now - lastScroll < 400;
+      if (!scrolling && now - last < 1000 / IDLE_FPS) return; // full rate only while scrolling
       last = now;
       draw(now);
     }
 
-    const relayout = () => {
+    const redraw = () => {
       if (layout()) draw(performance.now());
     };
-    const ro = new ResizeObserver(relayout);
+    const onScroll = () => {
+      lastScroll = performance.now();
+      if (!animate) {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame((now) => draw(now));
+      }
+    };
+    const ro = new ResizeObserver(redraw);
     ro.observe(canvas);
-    ro.observe(disc);
     const io = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
     });
     io.observe(canvas);
+    window.addEventListener("scroll", onScroll, { passive: true });
 
     const onLost = (e: Event) => {
       e.preventDefault();
       lost = true;
       cancelAnimationFrame(raf);
-      fallback();
+      showFallback();
     };
     canvas.addEventListener("webglcontextlost", onLost);
 
-    relayout();
+    redraw();
     if (animate) raf = requestAnimationFrame(frame);
 
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
+      window.removeEventListener("scroll", onScroll);
       canvas.removeEventListener("webglcontextlost", onLost);
     };
-  }, [discRef]);
+  }, [fallback]);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 -z-10 block h-full w-full" />;
+  return <canvas ref={canvasRef} aria-hidden="true" className="block h-full w-full" />;
 }
