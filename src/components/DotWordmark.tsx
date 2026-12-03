@@ -11,13 +11,21 @@ import { useEffect, useRef } from "react";
  * get a finer grid), and the dots are physical — the pointer (or a finger)
  * pushes them away, each scattering at its own angle and weight, a fast
  * pass leaves a wake, and springs pull them back into the letters. The rest
- * twinkle slowly. 60 fps while anything moves, 30 fps when settled, paused
+ * twinkle slowly. The first time it comes into view, a wave of white glitter
+ * sweeps across and settles back to orange. 60 fps while anything moves,
+ * 30 fps when settled, paused
  * off-screen, static under prefers-reduced-motion. Decorative
  * (aria-hidden); the name is in the page as text elsewhere.
  */
 
-const PALETTE = ["#4a2216", "#6e3220", "#93432a", "#b85533", "#d97447", "#f09a6a", "#fff1e2"];
-const WEIGHTS = [0.12, 0.2, 0.22, 0.2, 0.14, 0.09, 0.03]; // darker dots are more common
+// Subtle burnt orange with slight variation for texture; the last colour is the glitter white.
+const PALETTE = ["#6e2e17", "#88391c", "#a04423", "#b54f29", "#c75d31", "#d87648", "#ffe6d2"];
+const WEIGHTS = [0.08, 0.18, 0.28, 0.26, 0.14, 0.06, 0];
+const WHITE = PALETTE.length - 1;
+
+// The first time the footer comes into view, a wave of white glitter sweeps across.
+const GLITTER_SECONDS = 1.9;
+const GLITTER_TAIL = 0.5; // a few sparkles linger after the wave
 
 function mulberry32(seed: number) {
   return () => {
@@ -102,12 +110,14 @@ export default function DotWordmark({ text }: { text: string }) {
     // Pointer position (canvas px), its velocity, and k: eases toward 1 while it is over.
     const pointer = { x: -1e4, y: -1e4, vx: 0, vy: 0, k: 0, t: 0 };
     let settled = true;
+    let glitterAt = -1; // seconds; when the glitter wave started (-1: not yet)
+    let glitterUsed = false;
 
     function layout() {
       width = wrap!.clientWidth;
       if (!width) return false;
       const family = getComputedStyle(wrap!).fontFamily || "sans-serif";
-      cell = width < 640 ? 5 : width < 1024 ? 6 : 8;
+      cell = width < 640 ? 4 : width < 1024 ? 5 : 6; // fine grid: many dots
 
       // Fit the text to the width; wrap long names instead of making them tiny.
       const probe = document.createElement("canvas").getContext("2d")!;
@@ -126,7 +136,7 @@ export default function DotWordmark({ text }: { text: string }) {
       }
       const lineH = size * 0.98;
       // Dot pitch follows the text size, so small names still read.
-      cell = Math.max(3, Math.min(cell, Math.round(size / 11)));
+      cell = Math.max(3, Math.min(cell, Math.round(size / 14)));
       height = Math.ceil(lineH * lines.length + size * 0.3);
 
       // Render the text off-screen and sample it on the dot grid.
@@ -154,10 +164,10 @@ export default function DotWordmark({ text }: { text: string }) {
         for (let x = cell / 2; x < width; x += cell) {
           const a = data[((y | 0) * off.width + (x | 0)) * 4 + 3];
           const r = rnd();
-          if (a < 110 || r < 0.1) continue; // a few holes give the texture
+          if (a < 110 || r < 0.04) continue; // a few holes give the texture
           xs.push(x);
           ys.push(y);
-          ss.push(cell * (0.34 + rnd() * 0.26));
+          ss.push(cell * (0.46 + rnd() * 0.24));
           ps.push(rnd() * Math.PI * 2);
           cs.push(pickColor(rnd()));
           ms.push(0.6 + rnd() * 0.9);
@@ -231,10 +241,28 @@ export default function DotWordmark({ text }: { text: string }) {
       if (!dots) return;
       ctx!.clearRect(0, -PAD, width, height + PAD * 2);
       const { x, y, ox, oy, size, phase, color, n } = dots;
+      // Glitter wave: a band of white sparkles moving left to right.
+      const g = glitterAt < 0 ? -1 : (t - glitterAt) / GLITTER_SECONDS;
+      const glitter = g >= 0 && g < 1 + GLITTER_TAIL;
+      const front = -0.15 * width + Math.min(g, 1) * width * 1.3;
+      const band = width * 0.17;
+      const tick = Math.floor(t * 10); // sparkles re-roll 10 times a second
+      const linger = glitter ? 0.012 * Math.max(0, 1 - Math.max(0, g - 0.2) / (1 + GLITTER_TAIL - 0.2)) : 0;
       for (let i = 0; i < n; i++) {
         let s = size[i];
         let c = color[i];
-        let alpha = reduce ? 0.9 : 0.72 + 0.28 * Math.sin(t * 0.9 + phase[i]);
+        let alpha = reduce ? 0.8 : 0.76 + 0.07 * Math.sin(t * 0.9 + phase[i]);
+        if (glitter) {
+          const d = g <= 1 ? (x[i] - front) / band : 9;
+          const k = Math.exp(-d * d);
+          const roll = (((i * 2654435761) ^ (tick * 40503)) >>> 0) % 1000 / 1000;
+          if (roll < k * 0.15 + linger) {
+            c = WHITE; // a sprinkle of small warm-white sparkles
+            alpha = 0.85;
+          } else if (k > 0.4) {
+            c = Math.min(WHITE - 1, c + 1); // the band glows a touch warmer
+          }
+        }
         // Displaced dots glow: hotter the further they've been pushed.
         const disp = Math.abs(ox[i]) + Math.abs(oy[i]);
         if (disp > 0.5) {
@@ -253,7 +281,8 @@ export default function DotWordmark({ text }: { text: string }) {
     function frame(now: number) {
       raf = requestAnimationFrame(frame);
       if (!visible) return;
-      const active = !settled || pointer.k > 0.01 || pointer.x > -1e3;
+      const glittering = glitterAt >= 0 && now / 1000 - glitterAt < GLITTER_SECONDS * (1 + GLITTER_TAIL);
+      const active = !settled || pointer.k > 0.01 || pointer.x > -1e3 || glittering;
       if (!active && now - last < 1000 / 30) return; // 30 fps twinkle when calm
       last = now;
       pointer.k += ((pointer.x > -1e3 ? 1 : 0) - pointer.k) * 0.2;
@@ -269,9 +298,17 @@ export default function DotWordmark({ text }: { text: string }) {
     const ro = new ResizeObserver(relayout);
     ro.observe(wrap);
     document.fonts?.ready.then(relayout); // measure with the real font once it loads
-    const io = new IntersectionObserver(([e]) => {
-      visible = e.isIntersecting;
-    });
+    const io = new IntersectionObserver(
+      ([e]) => {
+        visible = e.isIntersecting;
+        // Glitter once, the first time a good part of the wordmark is in view.
+        if (!reduce && !glitterUsed && e.intersectionRatio >= 0.35) {
+          glitterUsed = true;
+          glitterAt = performance.now() / 1000 + 0.15;
+        }
+      },
+      { threshold: [0, 0.35] },
+    );
     io.observe(wrap);
 
     const onMove = (e: PointerEvent) => {
