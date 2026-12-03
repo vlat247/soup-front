@@ -24,6 +24,7 @@ import { scrollToId } from "./ui";
 type Group = { group: StatusGroup; projects: Project[] };
 
 const MAX_STEPS = 4;
+const FALL_FROM = 0.04; // cards rest above the bowl for a moment before the first falls
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -97,7 +98,7 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
       }
       const F = flightRef.current;
       if (F && overlayRef.current) {
-        for (const k of updateFlight(F, overlayRef.current, t, s, prevS, 0, p1 - 0.02)) splashRef.current = splashFor(k, F, dropsRef);
+        for (const k of updateFlight(F, overlayRef.current, t, s, prevS, FALL_FROM, p1 - 0.02)) splashRef.current = splashFor(k, F, dropsRef);
       }
       prevS = s;
     };

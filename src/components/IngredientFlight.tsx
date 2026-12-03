@@ -22,9 +22,11 @@ import { firstSentence } from "@/lib/text";
 
 export const FLIGHT_LIMIT = 4;
 
-// Share of the story's scroll-in (t, 0..1) over which index items become cards.
-const MORPH_FROM = 0.45;
-const MORPH_TO = 0.95;
+// Share of the story's scroll-in (t, 0..1) over which index items become
+// cards: the last stretch, when the bowl has almost reached its place (its
+// glide is eased, so at t = 0.75 it is ~95% there).
+const MORPH_FROM = 0.75;
+const MORPH_TO = 1;
 
 export interface Splash {
   x: number; // bowl units, y up
