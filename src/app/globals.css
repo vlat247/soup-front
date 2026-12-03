@@ -81,6 +81,13 @@ body {
     var(--ink);
 }
 
+/* Sections with ASCII art behind them: a dark halo keeps the text readable over the characters. */
+@layer components {
+  .ascii-safe :is(h2, h3, p, a, dt, dd, li) {
+    text-shadow: 0 0 10px rgb(9 9 11 / 0.92);
+  }
+}
+
 /* Shown in place of the WebGL bowl when WebGL is unavailable. */
 .hero-disc-fallback::before {
   content: "";

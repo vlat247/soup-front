@@ -11,7 +11,8 @@ import { useEffect, useRef } from "react";
  * get a finer grid), and the dots are physical — the pointer (or a finger)
  * pushes them away, each scattering at its own angle and weight, a fast
  * pass leaves a wake, and springs pull them back into the letters. The rest
- * twinkle slowly. The first time it comes into view, a wave of white glitter
+ * twinkle slowly, and the letters fade gently towards transparent at the
+ * bottom. The first time it comes into view, a wave of white glitter
  * sweeps across and settles back to orange. 60 fps while anything moves,
  * 30 fps when settled, paused
  * off-screen, static under prefers-reduced-motion. Decorative
@@ -82,6 +83,7 @@ interface Dots {
   size: Float32Array;
   phase: Float32Array;
   color: Uint8Array;
+  fade: Float32Array; // opacity from the vertical gradient: solid at the top, fading towards the bottom
   n: number;
 }
 
@@ -149,6 +151,13 @@ export default function DotWordmark({ text }: { text: string }) {
       o.textAlign = "center";
       o.textBaseline = "alphabetic";
       o.direction = "inherit";
+      // Each line's ink box, for the top-to-bottom gradient.
+      const boxes = lines.map((ln, i) => {
+        const base = size * 0.86 + i * lineH;
+        const m = o.measureText(ln);
+        const top = base - (m.actualBoundingBoxAscent || size * 0.72);
+        return { top, span: Math.max(1, base + (m.actualBoundingBoxDescent || 0) - top) };
+      });
       lines.forEach((ln, i) => o.fillText(ln, width / 2, size * 0.86 + i * lineH));
       const data = o.getImageData(0, 0, off.width, off.height).data;
 
@@ -160,7 +169,14 @@ export default function DotWordmark({ text }: { text: string }) {
       const cs: number[] = [];
       const ms: number[] = [];
       const sp: number[] = [];
+      const fs: number[] = [];
       for (let y = cell / 2; y < height; y += cell) {
+        // Where this row sits in its line's letters: 0 at the top, 1 at the bottom.
+        const line = boxes[Math.min(boxes.length - 1, Math.max(0, Math.floor((y - boxes[0].top) / lineH)))];
+        const g = Math.min(1, Math.max(0, (y - line.top) / line.span));
+        const f = Math.min(1, Math.max(0, (g - 0.35) / 0.65));
+        const fade = 1 - 0.8 * f * f * (3 - 2 * f); // solid top half, easing towards transparent
+        const shift = g < 0.3 ? 1 : g > 0.75 ? -1 : 0; // lighter coral on top, deeper rust below
         for (let x = cell / 2; x < width; x += cell) {
           const a = data[((y | 0) * off.width + (x | 0)) * 4 + 3];
           const r = rnd();
@@ -169,7 +185,8 @@ export default function DotWordmark({ text }: { text: string }) {
           ys.push(y);
           ss.push(cell * (0.46 + rnd() * 0.24));
           ps.push(rnd() * Math.PI * 2);
-          cs.push(pickColor(rnd()));
+          cs.push(Math.max(0, Math.min(WHITE - 1, pickColor(rnd()) + shift)));
+          fs.push(fade);
           ms.push(0.6 + rnd() * 0.9);
           sp.push((rnd() - 0.5) * 1.3); // up to about ±37°
         }
@@ -186,6 +203,7 @@ export default function DotWordmark({ text }: { text: string }) {
         size: Float32Array.from(ss),
         phase: Float32Array.from(ps),
         color: Uint8Array.from(cs),
+        fade: Float32Array.from(fs),
         n: xs.length,
       };
 
@@ -240,7 +258,7 @@ export default function DotWordmark({ text }: { text: string }) {
     function draw(t: number) {
       if (!dots) return;
       ctx!.clearRect(0, -PAD, width, height + PAD * 2);
-      const { x, y, ox, oy, size, phase, color, n } = dots;
+      const { x, y, ox, oy, size, phase, color, fade, n } = dots;
       // Glitter wave: a band of white sparkles moving left to right.
       const g = glitterAt < 0 ? -1 : (t - glitterAt) / GLITTER_SECONDS;
       const glitter = g >= 0 && g < 1 + GLITTER_TAIL;
@@ -263,6 +281,7 @@ export default function DotWordmark({ text }: { text: string }) {
             c = Math.min(WHITE - 1, c + 1); // the band glows a touch warmer
           }
         }
+        alpha *= fade[i];
         // Displaced dots glow: hotter the further they've been pushed.
         const disp = Math.abs(ox[i]) + Math.abs(oy[i]);
         if (disp > 0.5) {
@@ -292,12 +311,24 @@ export default function DotWordmark({ text }: { text: string }) {
       draw(now / 1000);
     }
 
+    // Sample the text only once the footer is near the screen, not during page load.
+    let near = false;
     const relayout = () => {
-      if (layout()) draw(performance.now() / 1000);
+      if (near && layout()) draw(performance.now() / 1000);
     };
     const ro = new ResizeObserver(relayout);
     ro.observe(wrap);
     document.fonts?.ready.then(relayout); // measure with the real font once it loads
+    const nearIo = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting || near) return;
+        near = true;
+        nearIo.disconnect();
+        relayout();
+      },
+      { rootMargin: "100% 0px" },
+    );
+    nearIo.observe(wrap);
     const io = new IntersectionObserver(
       ([e]) => {
         visible = e.isIntersecting;
@@ -345,6 +376,7 @@ export default function DotWordmark({ text }: { text: string }) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
+      nearIo.disconnect();
       wrap.removeEventListener("pointermove", onMove);
       wrap.removeEventListener("pointerdown", onMove);
       wrap.removeEventListener("pointerleave", onLeave);

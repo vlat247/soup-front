@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type RefObject } from "react";
+import { useMemo, useRef, type RefObject } from "react";
 import type { Company, Link, Project, Site } from "@/lib/types";
 import { groupProjects, type StatusGroup } from "@/lib/status";
 import {
@@ -15,6 +15,8 @@ import HeroArt, { type Disc } from "./HeroArt";
 import Story from "./Story";
 import { FLIGHT_LIMIT, IndexItemBody, type Splash } from "./IngredientFlight";
 import ProjectRow from "./ProjectRow";
+import AsciiBackdrop from "./AsciiBackdrop";
+import { bowlScene, glowScene } from "@/lib/asciiScenes";
 import { EmailLink, SectionLink } from "./SiteChrome";
 import { DataLink } from "./ui";
 
@@ -55,6 +57,7 @@ function HeroAndStory(props: { company: Company; groups: Group[]; ordered: Proje
   const stageDiscRef = useRef<HTMLDivElement>(null);
   const storyRef = useRef<HTMLElement>(null);
   const splashRef = useRef<Splash | null>(null);
+  const fallbackDiscs = useMemo(() => [heroDiscRef, stageDiscRef], []); // stable list for HeroArt
 
   const track = (): Disc | null => {
     const a = heroDiscRef.current?.getBoundingClientRect();
@@ -83,7 +86,7 @@ function HeroAndStory(props: { company: Company; groups: Group[]; ordered: Proje
           and is released exactly when the story ends. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
         <div className="sticky top-0 h-[100svh]">
-          <HeroArt track={track} fallback={heroDiscRef} />
+          <HeroArt track={track} fallback={fallbackDiscs} />
         </div>
       </div>
       <Hero {...props} discRef={heroDiscRef} />
@@ -251,7 +254,8 @@ function Numbers({ projects }: { projects: Project[] }) {
   const items = pickHighlights(projects, NUMBERS_LIMIT);
   if (!items.length) return null;
   return (
-    <section aria-labelledby="numbers-title" className="border-b border-line">
+    <section aria-labelledby="numbers-title" className="ascii-safe relative isolate border-b border-line">
+      <AsciiBackdrop scene={glowScene} />
       <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8 sm:py-28">
         <h2 id="numbers-title" className="label">
           In numbers
@@ -294,7 +298,8 @@ function Projects({ groups, all }: { groups: Group[]; all: Project[] }) {
   const byId = new Map(all.map((p) => [p.id, p]));
   let number = 0;
   return (
-    <section id="projects" aria-labelledby="projects-title" className="scroll-mt-20">
+    <section id="projects" aria-labelledby="projects-title" className="ascii-safe relative isolate scroll-mt-20">
+      <AsciiBackdrop scene={bowlScene} />
       <div className="mx-auto max-w-6xl px-5 pt-20 pb-8 sm:px-8 sm:pt-28">
         <div className="flex items-baseline justify-between gap-6">
           <p className="label">Projects</p>

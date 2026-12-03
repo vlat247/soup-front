@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { loadSite } from "@/lib/data";
 import type { Site } from "@/lib/types";
 import { useHashRoute } from "@/lib/useHashRoute";
+import DitherBackground from "./DitherBackground";
 import Home from "./Home";
 import ProjectPage from "./ProjectPage";
 import { Footer, Header } from "./SiteChrome";
@@ -60,6 +61,7 @@ export default function App() {
 
   return (
     <>
+      <DitherBackground />
       <Header name={company.name} primaryLink={primaryLink} hasAbout={Boolean(company.about || company.email)} />
       {route.name === "project" ? <ProjectPage site={site} id={route.id} /> : <Home site={site} />}
       <Footer company={company} />

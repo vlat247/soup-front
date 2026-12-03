@@ -16,8 +16,10 @@ import { useEffect, useRef, type RefObject } from "react";
  * Performance: one full-screen triangle per frame on the GPU — 60 fps while
  * the page scrolls, 30 fps when idle, paused off-screen and in background
  * tabs. Under prefers-reduced-motion nothing animates on its own; it only
- * redraws when the page scrolls or resizes. Without WebGL the `fallback`
- * element gets a CSS gradient instead (class `hero-disc-fallback`).
+ * redraws when the page scrolls or resizes. Without WebGL — or with only
+ * software rendering, where the shader would stall the page — the
+ * `fallback` elements get a CSS gradient bowl instead (class
+ * `hero-disc-fallback`). The shader compiles in parallel where supported.
  */
 
 export interface Disc {
@@ -69,6 +71,14 @@ float fbm(vec2 p) {
   }
   return v;
 }
+
+// Ordered (Bayer) dither thresholds, 0..1, for an 8x8 screen.
+float bayer2(vec2 a) {
+  a = floor(a);
+  return fract(a.x / 2.0 + a.y * a.y * 0.75);
+}
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float bayer8(vec2 a) { return bayer4(0.5 * a) * 0.25 + bayer2(a); }
 
 mat2 rot(float a) {
   float c = cos(a);
@@ -185,6 +195,13 @@ void main() {
     col = mix(bowl, col, outside);
   }
 
+  // Ordered dither: the ambient light around the bowl breaks into dot
+  // patterns, on the same 3 CSS px screen as the page background.
+  float bay = bayer8(floor(frag / (3.0 * uScale)));
+  float amb = 0.035 + 0.3 * exp(-max(r - 1.0, 0.0) * 1.1);
+  vec3 tint = mix(vec3(0.48, 0.36, 0.77), vec3(1.0, 0.54, 0.36), 0.5 + 0.5 * dot(normalize(p + 1e-4), vec2(-0.6, -0.8)));
+  col += tint * step(bay, amb) * 0.12 * outside;
+
   // Film grain and a gentle vignette.
   col += (hash(frag + fract(t * 0.37) * 91.0) - 0.5) * 0.03;
   vec2 uv = frag / uRes - 0.5;
@@ -193,18 +210,6 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }
 `;
-
-function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
-  const shader = gl.createShader(type);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    gl.deleteShader(shader);
-    return null;
-  }
-  return shader;
-}
 
 const MAX_PIXELS = 2_400_000; // cap the drawing buffer on very large screens
 const IDLE_FPS = 30;
@@ -215,7 +220,7 @@ export default function HeroArt({
   fallback,
 }: {
   track: () => Disc | null;
-  fallback: RefObject<HTMLElement | null>;
+  fallback: RefObject<HTMLElement | null>[];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackRef = useRef(track);
@@ -226,7 +231,7 @@ export default function HeroArt({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const showFallback = () => fallback.current?.classList.add("hero-disc-fallback");
+    const showFallback = () => fallback.forEach((r) => r.current?.classList.add("hero-disc-fallback"));
 
     const gl = canvas.getContext("webgl", {
       alpha: false,
@@ -234,128 +239,164 @@ export default function HeroArt({
       depth: false,
       stencil: false,
       powerPreference: "low-power",
+      // No real GPU (software rendering): skip the shader, show the CSS bowl.
+      failIfMajorPerformanceCaveat: true,
     });
     if (!gl) return showFallback();
 
-    const vs = compile(gl, gl.VERTEX_SHADER, VERT);
-    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
+    // Compile without blocking the main thread where the browser allows it.
+    const parallel = gl.getExtension("KHR_parallel_shader_compile");
     const program = gl.createProgram();
-    if (!vs || !fs || !program) return showFallback();
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    if (!program || !vs || !fs) return showFallback();
+    gl.shaderSource(vs, VERT);
+    gl.shaderSource(fs, FRAG);
+    gl.compileShader(vs);
+    gl.compileShader(fs);
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return showFallback();
-    gl.useProgram(program);
 
-    // One triangle that covers the whole viewport.
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const aPos = gl.getAttribLocation(program, "aPos");
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-
-    const u = {
-      res: gl.getUniformLocation(program, "uRes"),
-      center: gl.getUniformLocation(program, "uCenter"),
-      radius: gl.getUniformLocation(program, "uRadius"),
-      scale: gl.getUniformLocation(program, "uScale"),
-      time: gl.getUniformLocation(program, "uTime"),
-      stir: gl.getUniformLocation(program, "uStir"),
-      heat: gl.getUniformLocation(program, "uHeat"),
-      splash: gl.getUniformLocation(program, "uSplash"),
-    };
-
-    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0;
-    let last = 0;
-    let lastScroll = -Infinity;
-    let visible = true;
-    let lost = false;
-    let scale = 1;
-    let stir = START * 0.07;
-    let prevNow = performance.now();
-    const t0 = prevNow;
-
-    function layout() {
-      const rect = canvas!.getBoundingClientRect();
-      if (!rect.width || !rect.height) return false;
-      scale = Math.min(window.devicePixelRatio || 1, 1.5);
-      if (rect.width * rect.height * scale * scale > MAX_PIXELS) {
-        scale = Math.sqrt(MAX_PIXELS / (rect.width * rect.height));
+    let cancelled = false;
+    let pollRaf = 0;
+    let stop: (() => void) | undefined;
+    const whenLinked = () => {
+      if (cancelled) return;
+      if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+        pollRaf = requestAnimationFrame(whenLinked);
+        return;
       }
-      canvas!.width = Math.round(rect.width * scale);
-      canvas!.height = Math.round(rect.height * scale);
-      gl!.viewport(0, 0, canvas!.width, canvas!.height);
-      gl!.uniform2f(u.res, canvas!.width, canvas!.height);
-      gl!.uniform1f(u.scale, scale);
-      return true;
-    }
-
-    function draw(now: number) {
-      if (lost) return;
-      const disc = trackRef.current();
-      if (!disc) return;
-      const rect = canvas!.getBoundingClientRect();
-      const dt = Math.min(0.1, (now - prevNow) / 1000);
-      prevNow = now;
-      if (animate) stir += dt * (0.07 + 0.5 * disc.heat);
-      gl!.uniform2f(u.center, (disc.x - rect.left) * scale, (rect.height - (disc.y - rect.top)) * scale);
-      gl!.uniform1f(u.radius, disc.r * scale);
-      gl!.uniform1f(u.heat, disc.heat);
-      const sp = disc.splash;
-      gl!.uniform3f(u.splash, sp?.x ?? 0, sp?.y ?? 0, sp ? sp.age : 99);
-      gl!.uniform1f(u.stir, stir);
-      gl!.uniform1f(u.time, START + (animate ? (now - t0) / 1000 : 0));
-      gl!.drawArrays(gl!.TRIANGLES, 0, 3);
-    }
-
-    function frame(now: number) {
-      raf = requestAnimationFrame(frame);
-      if (!visible || document.hidden) return;
-      const scrolling = now - lastScroll < 400;
-      if (!scrolling && now - last < 1000 / IDLE_FPS) return; // full rate only while scrolling
-      last = now;
-      draw(now);
-    }
-
-    const redraw = () => {
-      if (layout()) draw(performance.now());
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return showFallback();
+      stop = runShader(gl, program, canvas, () => trackRef.current(), showFallback);
     };
-    const onScroll = () => {
-      lastScroll = performance.now();
-      if (!animate) {
-        cancelAnimationFrame(raf);
-        raf = requestAnimationFrame((now) => draw(now));
-      }
-    };
-    const ro = new ResizeObserver(redraw);
-    ro.observe(canvas);
-    const io = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-    });
-    io.observe(canvas);
-    window.addEventListener("scroll", onScroll, { passive: true });
-
-    const onLost = (e: Event) => {
-      e.preventDefault();
-      lost = true;
-      cancelAnimationFrame(raf);
-      showFallback();
-    };
-    canvas.addEventListener("webglcontextlost", onLost);
-
-    redraw();
-    if (animate) raf = requestAnimationFrame(frame);
-
+    whenLinked();
     return () => {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      io.disconnect();
-      window.removeEventListener("scroll", onScroll);
-      canvas.removeEventListener("webglcontextlost", onLost);
+      cancelled = true;
+      cancelAnimationFrame(pollRaf);
+      stop?.();
     };
   }, [fallback]);
 
   return <canvas ref={canvasRef} aria-hidden="true" className="block h-full w-full" />;
+}
+
+/** Everything after the program is ready: buffers, uniforms, the render loop. Returns cleanup. */
+function runShader(
+  gl: WebGLRenderingContext,
+  program: WebGLProgram,
+  canvas: HTMLCanvasElement,
+  getDisc: () => Disc | null,
+  showFallback: () => void,
+): () => void {
+  gl.useProgram(program);
+
+  // One triangle that covers the whole viewport.
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(program, "aPos");
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const u = {
+    res: gl.getUniformLocation(program, "uRes"),
+    center: gl.getUniformLocation(program, "uCenter"),
+    radius: gl.getUniformLocation(program, "uRadius"),
+    scale: gl.getUniformLocation(program, "uScale"),
+    time: gl.getUniformLocation(program, "uTime"),
+    stir: gl.getUniformLocation(program, "uStir"),
+    heat: gl.getUniformLocation(program, "uHeat"),
+    splash: gl.getUniformLocation(program, "uSplash"),
+  };
+
+  const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let raf = 0;
+  let last = 0;
+  let lastScroll = -Infinity;
+  let visible = true;
+  let lost = false;
+  let scale = 1;
+  let stir = START * 0.07;
+  let prevNow = performance.now();
+  const t0 = prevNow;
+
+  function layout() {
+    const rect = canvas!.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    scale = Math.min(window.devicePixelRatio || 1, 1.5);
+    if (rect.width * rect.height * scale * scale > MAX_PIXELS) {
+      scale = Math.sqrt(MAX_PIXELS / (rect.width * rect.height));
+    }
+    canvas!.width = Math.round(rect.width * scale);
+    canvas!.height = Math.round(rect.height * scale);
+    gl!.viewport(0, 0, canvas!.width, canvas!.height);
+    gl!.uniform2f(u.res, canvas!.width, canvas!.height);
+    gl!.uniform1f(u.scale, scale);
+    return true;
+  }
+
+  function draw(now: number) {
+    if (lost) return;
+    const disc = getDisc();
+    if (!disc) return;
+    const rect = canvas!.getBoundingClientRect();
+    const dt = Math.min(0.1, (now - prevNow) / 1000);
+    prevNow = now;
+    if (animate) stir += dt * (0.07 + 0.5 * disc.heat);
+    gl!.uniform2f(u.center, (disc.x - rect.left) * scale, (rect.height - (disc.y - rect.top)) * scale);
+    gl!.uniform1f(u.radius, disc.r * scale);
+    gl!.uniform1f(u.heat, disc.heat);
+    const sp = disc.splash;
+    gl!.uniform3f(u.splash, sp?.x ?? 0, sp?.y ?? 0, sp ? sp.age : 99);
+    gl!.uniform1f(u.stir, stir);
+    gl!.uniform1f(u.time, START + (animate ? (now - t0) / 1000 : 0));
+    gl!.drawArrays(gl!.TRIANGLES, 0, 3);
+  }
+
+  function frame(now: number) {
+    raf = requestAnimationFrame(frame);
+    if (!visible || document.hidden) return;
+    const scrolling = now - lastScroll < 400;
+    if (!scrolling && now - last < 1000 / IDLE_FPS) return; // full rate only while scrolling
+    last = now;
+    draw(now);
+  }
+
+  const redraw = () => {
+    if (layout()) draw(performance.now());
+  };
+  const onScroll = () => {
+    lastScroll = performance.now();
+    if (!animate) {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame((now) => draw(now));
+    }
+  };
+  const ro = new ResizeObserver(redraw);
+  ro.observe(canvas);
+  const io = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+  });
+  io.observe(canvas);
+  window.addEventListener("scroll", onScroll, { passive: true });
+
+  const onLost = (e: Event) => {
+    e.preventDefault();
+    lost = true;
+    cancelAnimationFrame(raf);
+    showFallback();
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+
+  redraw();
+  if (animate) raf = requestAnimationFrame(frame);
+
+  return () => {
+    cancelAnimationFrame(raf);
+    ro.disconnect();
+    io.disconnect();
+    window.removeEventListener("scroll", onScroll);
+    canvas.removeEventListener("webglcontextlost", onLost);
+  };
 }
