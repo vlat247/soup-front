@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, type RefObject } from "react";
 import type { Company, Link, Project, Site } from "@/lib/types";
-import { groupProjects, type StatusGroup } from "@/lib/status";
+import { groupProjects, statusGroup, type StatusGroup } from "@/lib/status";
 import {
   displaySize,
   endsInWord,
@@ -18,7 +18,7 @@ import ProjectRow from "./ProjectRow";
 import AsciiBackdrop from "./AsciiBackdrop";
 import { bowlScene, glowScene } from "@/lib/asciiScenes";
 import { EmailLink, SectionLink } from "./SiteChrome";
-import { DataLink } from "./ui";
+import { CopyCommand, DataLink } from "./ui";
 
 type Group = { group: StatusGroup; projects: Project[] };
 
@@ -35,6 +35,7 @@ export default function Home({ site }: { site: Site }) {
       <HeroAndStory company={company} groups={groups} ordered={ordered} primaryLink={primaryLink} />
       <Numbers projects={ordered} />
       <Projects groups={groups} all={site.projects} />
+      <StartHere projects={ordered} />
       {hasAbout && <About company={company} />}
     </main>
   );
@@ -334,7 +335,8 @@ function Projects({ groups, all }: { groups: Group[]; all: Project[] }) {
                     </span>
                   </p>
                 </header>
-                <div className="border-b border-line">
+                {/* Pulled out by the rows' padding, so their text lines up with the headings. */}
+                <div className="-mx-5 border-b border-line sm:-mx-6">
                   {projects.map((p) => (
                     <ProjectRow
                       key={p.id}
@@ -350,6 +352,72 @@ function Projects({ groups, all }: { groups: Group[]; all: Project[] }) {
         ) : (
           <p className="mt-12 text-muted">No projects yet.</p>
         )}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- start here ---------- */
+
+/**
+ * After the list, one clear way to begin, the way a product site ends: the
+ * first usable project (released or in beta, featured first) that has an
+ * install command or links, with who it is for.
+ */
+function StartHere({ projects }: { projects: Project[] }) {
+  const p = projects.find((x) => statusGroup(x.status).rank <= 1 && (x.install || x.links));
+  if (!p) return null;
+  const links = (p.links ?? []).slice(0, 3);
+  const meta = [p.license && `License ${p.license}`, p.statusNote].filter(Boolean);
+  return (
+    <section aria-labelledby="start-title">
+      <div className="mx-auto max-w-6xl px-5 py-24 sm:px-8 sm:py-32">
+        <p className="label">Start here</p>
+        <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-end lg:gap-16">
+          <div className="min-w-0">
+            <h2
+              id="start-title"
+              dir="auto"
+              className={`font-semibold leading-[0.95] tracking-[-0.045em] wrap-anywhere ${displaySize(p.name, [
+                "text-5xl sm:text-7xl",
+                "text-4xl sm:text-6xl",
+                "text-3xl sm:text-4xl",
+              ])}`}
+            >
+              Start with {p.name}
+              {endsInWord(p.name) && "."}
+            </h2>
+            {p.audience && (
+              <p dir="auto" className="mt-6 max-w-[42ch] text-lg leading-relaxed text-muted wrap-anywhere">
+                <span className="label mr-3 text-fg/70">For</span>
+                {p.audience}
+              </p>
+            )}
+          </div>
+          <div className="min-w-0 space-y-5">
+            {p.install && <CopyCommand command={p.install} />}
+            {links.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3">
+                {links.map((l, i) => (
+                  <DataLink
+                    key={`${l.url}-${i}`}
+                    link={l}
+                    className={
+                      i === 0
+                        ? "inline-flex h-11 max-w-full items-center rounded-full bg-fg px-6 text-sm font-medium text-ink transition-colors hover:bg-white"
+                        : "inline-flex h-11 max-w-full items-center rounded-full border border-line-strong px-6 text-sm transition-colors hover:border-fg"
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            {meta.length > 0 && (
+              <p dir="auto" className="label wrap-anywhere">
+                {meta.join(" · ")}
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

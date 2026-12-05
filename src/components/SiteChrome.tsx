@@ -19,7 +19,7 @@ export function Header({ name, primaryLink, hasAbout }: { name: string; primaryL
         className="pointer-events-auto flex max-w-full items-center gap-1 rounded-full border border-line-strong bg-ink/75 p-1 pl-4 text-sm shadow-[0_8px_30px_rgb(0_0_0/0.4)] backdrop-blur-md"
       >
         <a href="#/" title={name} className="flex min-w-0 items-center gap-2 pr-2 font-medium">
-          <BrandMark className="size-5 shrink-0" />
+          <BrandMark name={name} className="size-5 shrink-0" />
           <span dir="auto" className="max-w-[7rem] truncate sm:max-w-[14rem]">
             {name}
           </span>
@@ -44,12 +44,28 @@ export function Header({ name, primaryLink, hasAbout }: { name: string; primaryL
   );
 }
 
-/** The mark: a terracotta tile with a white stroke, drawn inline. */
-export function BrandMark({ className = "" }: { className?: string }) {
+/**
+ * The mark: the company's initial on an accent tile. The data has no logo, so
+ * the mark is made from the name and fits any company.
+ */
+export function BrandMark({ name, className = "" }: { name: string; className?: string }) {
+  const initial = name.match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase() ?? "";
   return (
-    <svg viewBox="20 20 160 160" aria-hidden="true" className={className}>
-      <rect x="20" y="20" width="160" height="160" rx="32" fill="#C0512D" />
-      <line x1="58" y1="152" x2="142" y2="48" stroke="#fff" strokeWidth="22" strokeLinecap="round" />
+    <svg viewBox="0 0 40 40" aria-hidden="true" className={className}>
+      <rect width="40" height="40" rx="9" className="fill-accent" />
+      {initial && (
+        <text
+          x="20"
+          y="21"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize="25"
+          fontWeight="600"
+          className="fill-ink"
+        >
+          {initial}
+        </text>
+      )}
     </svg>
   );
 }
@@ -90,7 +106,7 @@ export function Footer({ company }: { company: Company }) {
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="flex flex-col gap-10 border-t border-line py-10 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex min-w-0 gap-4">
-            <BrandMark className="size-10 shrink-0" />
+            <BrandMark name={company.name} className="size-10 shrink-0" />
             <div className="min-w-0 space-y-2 text-[0.95rem] leading-relaxed text-muted">
               {company.tagline && (
                 <p dir="auto" className="text-fg/85 wrap-anywhere">

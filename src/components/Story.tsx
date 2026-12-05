@@ -12,7 +12,8 @@ import { scrollToId } from "./ui";
  * of a pinned stage, then:
  *   01 ingredients — the hero's index items turn into cards, land above the
  *      bowl, then hop and fall in, and the broth splashes;
- *   02 how it works — the featured project's features light up as steps;
+ *   02 how it works — the featured project's promise (its tagline), then
+ *      its features light up as steps;
  *   03 served — what can be used today, by status.
  * Everything comes from the data, so the story works for any company.
  *
@@ -23,7 +24,7 @@ import { scrollToId } from "./ui";
 
 type Group = { group: StatusGroup; projects: Project[] };
 
-const MAX_STEPS = 4;
+const MAX_STEPS = 5;
 const FALL_FROM = 0.04; // cards rest above the bowl for a moment before the first falls
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -157,7 +158,8 @@ export default function Story({ projects, groups, storyRef, stageDiscRef, splash
                 >
                   How {featured.name} works.
                 </h2>
-                <ol className="mt-6 space-y-4">
+                <Tagline text={featured.tagline} />
+                <ol className="mt-6 space-y-3">
                   {steps.map((f, i) => (
                     <StepItem key={i} index={i} feature={f} active={i === step} done={i < step} />
                   ))}
@@ -221,6 +223,16 @@ function Panel({ active, children }: { active: boolean; children: ReactNode }) {
   );
 }
 
+/** The featured project's one-line promise, e.g. what goes in and what comes out. */
+function Tagline({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p dir="auto" className="mt-4 max-w-[36ch] text-lg leading-snug text-fg/80 wrap-anywhere sm:mt-5 sm:text-xl">
+      {text}
+    </p>
+  );
+}
+
 function StepItem({ index, feature, active, done }: { index: number; feature: Feature; active: boolean; done: boolean }) {
   return (
     <li
@@ -238,8 +250,15 @@ function StepItem({ index, feature, active, done }: { index: number; feature: Fe
           </span>
         )}
         {feature.text && (
-          <span dir="auto" className="mt-1 line-clamp-2 block text-sm leading-relaxed text-muted wrap-anywhere">
-            {firstSentence(feature.text)}
+          // Only the current step opens up its description, so five steps still fit a short screen.
+          <span
+            className={`grid transition-[grid-template-rows] duration-300 ${active ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+          >
+            <span className="overflow-hidden">
+              <span dir="auto" className="mt-1 line-clamp-2 block text-sm leading-relaxed text-muted wrap-anywhere">
+                {firstSentence(feature.text)}
+              </span>
+            </span>
           </span>
         )}
       </span>
@@ -314,7 +333,8 @@ function StaticStory({
             <h2 dir="auto" className="mt-4 text-4xl font-semibold leading-[0.95] tracking-[-0.045em] wrap-anywhere">
               How {featured.name} works.
             </h2>
-            <ol className="mt-6 space-y-4">
+            <Tagline text={featured.tagline} />
+            <ol className="mt-6 space-y-3">
               {steps.map((f, i) => (
                 <StepItem key={i} index={i} feature={f} active done={false} />
               ))}

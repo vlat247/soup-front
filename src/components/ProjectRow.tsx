@@ -9,14 +9,18 @@ interface Props {
   parent?: Project; // resolved parent, only if it exists in the data
 }
 
-/** One project as an editorial row: name and summary, with a small spec sheet. */
+/**
+ * One project as an editorial row: name and summary, with a small spec sheet.
+ * Each row sits on a dark panel, so the ASCII art behind the list never runs
+ * through the text.
+ */
 export default function ProjectRow({ project: p, number, parent }: Props) {
   const lead = p.summary ?? p.tagline;
   const subtitle = p.summary ? p.tagline : undefined;
   const status = statusGroup(p.status);
 
   return (
-    <article className="group relative grid gap-x-10 gap-y-6 border-t border-line py-10 transition-colors hover:bg-ink-2/70 sm:py-12 lg:grid-cols-[3.5rem_minmax(0,1fr)_17rem]">
+    <article className="group relative grid gap-x-10 gap-y-6 border-t border-line bg-ink/90 px-5 py-10 transition-colors hover:bg-ink-2 sm:px-6 sm:py-12 lg:grid-cols-[3.5rem_minmax(0,1fr)_17rem]">
       <span className="label pt-2">{String(number).padStart(2, "0")}</span>
 
       <div className="min-w-0">
