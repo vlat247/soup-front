@@ -3,6 +3,8 @@
 A new trysoup.dev: a static site that loads every word of content from `./site.json` at runtime.
 Next.js (static export), React and Tailwind.
 
+Live: https://vlat247.github.io/soup-front/ (deployed from `main` by GitHub Pages)
+
 ## Build
 
 Needs Node 20.9 or newer.
@@ -21,6 +23,8 @@ npm run data:stress  # use the awkward test data (data/site.stress.json)
 npm run data:real    # back to the real data
 npm run serve        # serve dist/ like the jury does: http://127.0.0.1:8000
 ```
+
+Every push to `main` also deploys to GitHub Pages (`.github/workflows/pages.yml`), built with `PAGES_BASE_PATH=/soup-front` so it works under the repo's path.
 
 ## Structure
 
@@ -41,6 +45,6 @@ npm run serve        # serve dist/ like the jury does: http://127.0.0.1:8000
 - *Static export with hash routes.* `./site.json` is fetched at runtime and the fonts ship with the build, so nothing loads from other hosts.
 - *One visual idea:* a bowl the projects fall into, with a WebGL hero, ASCII art behind the sections and a dot-matrix footer. All of it is decorative, hidden from screen readers and drawn after the content.
 
-**What I'd change next.** Status filter tabs, more testing in Safari and on slow Android phones, and a header mark that comes from the data instead of being drawn in code.
+**What I'd change next.** Status filter tabs, more testing in Safari and on slow Android phones, and a real logo once the data carries one (the header shows the company's initial for now).
 
 **How I used AI.** I built this with Claude Code as a pair programmer. It wrote most of the code (data layer, shaders, ASCII renderer) and ran the browser checks at 360, 768 and 1440 px. I set the direction, supplied the visual references and reviewed every change, throwing out what didn't fit: abstract dither patterns, for example, gave way to ASCII art based on my references.
